@@ -1,0 +1,20 @@
+# Changelog
+
+## Unreleased (0.1.0a1)
+
+First alpha. Interfaces and file formats can still change.
+
+### Added
+
+- Studio for datasets, supervised fine-tuning, GRPO, results and Kaggle runs.
+- Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 and pinned public GPT-2 models.
+- Playground that compares up to three adapters with their base, plus an adapter library with export, verification and import.
+- Checkpoint resume for SFT and GRPO, and recovery of crashed Kaggle runs.
+- Apache-2.0 licence, pinned dependency versions and automated tests.
+
+### Fixed
+
+- Resumed GRPO runs on GPT-2 models used a tokenizer that shifted the model's outputs.
+- GRPO prompt order after a resume differed from an uninterrupted run beyond the first epoch.
+- GRPO ignored the CPU-only setting on machines with an NVIDIA GPU.
+- Kaggle session limits and rate limits were reported as login problems.

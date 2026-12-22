@@ -1,10 +1,33 @@
 # GradientTensor
 
-Early SFT and GRPO prototype. Choose this computer or Kaggle for each run. Tiny GPT-2 needs no pretrained weights.
+A local-first studio for post-training small language models: supervised fine-tuning, QLoRA and GRPO, with checkpoints, before-and-after evaluation and a model playground. Runs train on this computer or in a private Kaggle notebook. Alpha software.
+
+## Install
+
+You need Python 3.12, Node 24 and about 2 GB of disk space, more for models. From a clone of this repository:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev,rl]' -c requirements/constraints.txt
+(cd apps/web && npm ci && npm run build)
+gradienttensor serve
+```
+
+Open the printed link and run the commands from the repository root. For a first check without downloads, choose **Models → Tiny GPT-2**, then **Training → This computer → Start local training**. Add `quant` to the extras for QLoRA on an NVIDIA GPU.
+
+| Model | LoRA SFT | QLoRA SFT (CUDA) | GRPO |
+|---|---|---|---|
+| Qwen2.5-0.5B Instruct | Yes | Yes | Yes |
+| SmolLM2-135M | Yes | Yes | No |
+| DistilGPT2 | Yes | No | Yes |
+| Public or local GPT-2 snapshots | Yes | No | No |
+
+Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows is untested.
 
 ## Configure a run in the studio
 
-From the repository root, install the lightweight server dependencies in a virtual environment with
+If you only train on Kaggle, the studio itself needs just the lightweight server dependencies. From the repository root, install them in a virtual environment with
 `python -m pip install fastapi uvicorn 'pydantic>=2.9,<3'`.
 Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the Kaggle studio build into apps/web/dist. Run `python -m gradienttensor.cli serve` and open the printed localhost link. Training dependencies are only needed on the compute host.
 
@@ -36,6 +59,8 @@ Install the Kaggle CLI on the studio host with `pipx install kaggle` and run `ka
 The SFT trainer uses a fixed shuffled split (10% validation, 10% test rounded down, remainder train). It masks prompt tokens and uses one example per update, cycling in split order. It checks that adapter tensors changed, frozen weights stayed fixed, and validation logits and greedy generations survive reload. The test split is scored before and after training. Use fresh independent examples when tuning from these results.
 
 ## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, [SECURITY.md](SECURITY.md) for the security model and [CHANGELOG.md](CHANGELOG.md) for changes.
 
 A proposed command-line tool and Python library for scripted and remote training are described in [docs/sdk-cli-extension.md](docs/sdk-cli-extension.md). Not implemented yet.
 
@@ -88,6 +113,8 @@ Supports supervised LoRA, supervised QLoRA (CUDA) and GRPO with LoRA. The base i
 Tests use a tiny random Qwen2 model with the same traits: BF16 weights, a chat template and sampling defaults. They check file preservation, chat formatting, identical training and playground outputs, and exact resume on CPU for SFT and GRPO.
 
 [Measured LoRA run](docs/qwen-lora-results.json) on a Kaggle Tesla T4: synthetic sentiment fixture, 40 updates, rank 8, learning rate 0.0002, 39 s, 2058 MiB peak through training. Exact-match accuracy on 10 held-out prompts went from 0% to 100%, and the exported adapter reloaded correctly. The base model usually named the right sentiment already but in a full sentence, so this shows it learned the one-word answer format, not a new skill.
+
+[Measured QLoRA run](docs/qwen-qlora-results.json) with the same data and settings on a Tesla T4: 57 s, 942 MiB peak through training (LoRA: 2058 MiB), 0% to 100% on the same 10 prompts, export reload verified.
 
 Measured GRPO runs on the synthetic counting fixture (32 training prompts, 60 updates, group 8, 8 tokens, rank 8, learning rate 0.0001):
 
@@ -199,4 +226,7 @@ A private Kaggle CPU session compared three earlier Tiny GPT-2 Kaggle runs, all 
 [Pretrained session report](docs/playground-results.json): two DistilGPT2 LoRA adapters trained on Kaggle CPU with the sentiment fixture (rank 8, learning rate 0.0005, 150 and 40 steps) were compared with their shared base in one private Kaggle CPU session. It used greedy decoding with 3 new tokens on 14 prompts: the 10 held-out test prompts plus 4 reviews with nouns and adjectives absent from training ("The museum was dull.", "The hotel was lovely.", "The lecture was boring and far too long.", "The trip was a delight."). The base continued with prose and matched 0/14. The 150-step adapter matched 14/14, including the four new reviews. The 40-step adapter matched 6/14 because it answered "negative" to every prompt. Its reported 40% held-out accuracy therefore reflects a collapsed single label, which the per-prompt comparison shows and the aggregate score does not. Fourteen prompts from one template are weak evidence of general sentiment ability.
 
 The studio browser check passed twice on Kaggle CPU with the new playground steps. The first run logged one `database is locked` error on a history read while a training worker was writing. Schema setup now runs once per database per process instead of on every request, and the second run logged no lock errors. One clean run does not prove the race is gone. QLoRA sessions on GPU remain unverified in the playground.
-# GradientTensor
+
+## License
+
+GradientTensor is licensed under the [Apache License 2.0](LICENSE). Models and datasets keep their own licences; check them before sharing trained adapters.

@@ -1,0 +1,66 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: services
+            tests: tests/test_pipeline.py tests/test_recovery.py
+          - name: training
+            tests: tests/test_qwen.py tests/test_grpo_resume.py tests/test_playground.py
+    name: python (${{ matrix.name }})
+    env:
+      USE_TF: '0'
+      OMP_NUM_THREADS: '2'
+      # Tests build tiny random models and must not depend on downloads.
+      HF_HUB_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            requirements/constraints.txt
+      - name: Install the CPU build of PyTorch
+        run: python -m pip install "$(grep -E '^torch==' requirements/constraints.txt | cut -d' ' -f1)" --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -e '.[dev,rl]' -c requirements/constraints.txt
+      - run: python -m pytest -q ${{ matrix.tests }}
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
+      - name: Kaggle notebook matches the source
+        run: |
+          python3 scripts/package.py
+          git diff --exit-code --stat kaggle/GradientTensor.ipynb || { echo 'Run python3 scripts/package.py and commit the notebook.'; exit 1; }
+      - name: Every test file runs in the python job
+        run: |
+          for f in tests/test_*.py; do grep -q "$f" .github/workflows/tests.yml || { echo "Add $f to tests.yml"; exit 1; }; done
