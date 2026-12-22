@@ -34,12 +34,18 @@ def connect():
     CREATE TABLE IF NOT EXISTS cloud(id TEXT PRIMARY KEY,ref TEXT UNIQUE,status TEXT,
       hash TEXT,checked REAL DEFAULT 0,report TEXT);
     CREATE TABLE IF NOT EXISTS recovered(id TEXT PRIMARY KEY,job TEXT NOT NULL,steps TEXT NOT NULL,
-      device TEXT NOT NULL,objective TEXT NOT NULL,checked TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      device TEXT NOT NULL,objective TEXT NOT NULL,checked TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,planned INTEGER);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, status TEXT, detail TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS exclusive_worker ON jobs((1))
       WHERE status IN ('preparing','running','cancelling');
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, job TEXT, payload TEXT);
     """)
+    if 'planned' not in {r['name'] for r in db.execute('PRAGMA table_info(recovered)')}:
+        try:
+            db.execute('ALTER TABLE recovered ADD COLUMN planned INTEGER')
+        except sqlite3.OperationalError as exc:
+            if 'duplicate column' not in str(exc):  # another process upgraded it first
+                raise
     _ready.add(path)
     return db
 

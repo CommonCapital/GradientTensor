@@ -65,7 +65,7 @@ def test_recover_failed_kaggle_grpo(monkeypatch,tmp_path):
     found=client.post('/api/cloud/k1/recover').json()
     assert found=={'job':job,'steps':[15,10]}
     row=next(r for r in client.get('/api/cloud').json() if r['id']=='k1')
-    assert row['checkpoints']==[15,10] and row['recovered']
+    assert row['checkpoints']==[15,10] and row['recovered'] and row['planned']==spec.steps
     assert client.post('/api/cloud/k1/resume',json=dict(step=12,total=30,consent=True)).status_code==422
     assert client.post('/api/cloud/k1/resume',json=dict(step=15,total=30,consent=True)).status_code==200
     assert pushed['meta']['kernel_sources']==['me/gradienttensor-k1'] and not pushed['meta']['enable_gpu']
@@ -75,3 +75,15 @@ def test_recover_failed_kaggle_grpo(monkeypatch,tmp_path):
     files.pop(f'lab/runs/{job}/job.json')
     with pytest.raises(ValueError,match='submitted configuration'):
         execution.recover('k1')
+
+
+def test_recovered_table_upgrade(tmp_path):
+    # Workspaces created before the planned step count was recorded keep their rows.
+    import sqlite3
+    old=sqlite3.connect(tmp_path/'registry.sqlite')
+    old.executescript("""CREATE TABLE recovered(id TEXT PRIMARY KEY,job TEXT NOT NULL,steps TEXT NOT NULL,
+      device TEXT NOT NULL,objective TEXT NOT NULL,checked TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      INSERT INTO recovered(id,job,steps,device,objective) VALUES ('k','j','[25]','cpu','grpo');""")
+    old.close()
+    row=store.connect().execute('SELECT * FROM recovered').fetchone()
+    assert row['steps']=='[25]' and row['planned'] is None

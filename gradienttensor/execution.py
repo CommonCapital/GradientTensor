@@ -81,6 +81,8 @@ def cli(*args):
     except (OSError,subprocess.TimeoutExpired) as exc:
         raise ValueError('Kaggle CLI unavailable or timed out. Check your Kaggle notebooks before retrying.') from exc
     if proc.returncode:
+        if '429' in proc.stdout+proc.stderr:
+            raise ValueError('Kaggle is rate limiting requests. Wait several minutes before retrying.')
         raise ValueError('Kaggle request failed. Check kaggle auth login, username and compute quota.')
     return proc.stdout
 
@@ -233,10 +235,10 @@ def recover(key):
         raise ValueError('Checkpoints from an unsupported or mixed device')
     steps=sorted(set(steps),reverse=True)
     with store.connect() as db:
-        db.execute("""INSERT INTO recovered(id,job,steps,device,objective) VALUES (?,?,?,?,?)
+        db.execute("""INSERT INTO recovered(id,job,steps,device,objective,planned) VALUES (?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET job=excluded.job,steps=excluded.steps,device=excluded.device,
-            objective=excluded.objective,checked=CURRENT_TIMESTAMP""",
-            (key,folder.name,json.dumps(steps),devices.pop(),spec.objective))
+            objective=excluded.objective,planned=excluded.planned,checked=CURRENT_TIMESTAMP""",
+            (key,folder.name,json.dumps(steps),devices.pop(),spec.objective,spec.steps))
     return dict(job=folder.name,steps=steps)
 
 

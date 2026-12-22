@@ -194,7 +194,7 @@ def application(token):
         with connect() as db:
             rows=db.execute('''SELECT c.id,c.ref,c.status,c.report,
                 COALESCE(json_extract(h.payload,'$.report.checkpoint_steps'),r.steps) AS steps,
-                r.id IS NOT NULL AS recovered
+                r.id IS NOT NULL AS recovered,r.planned
                 FROM cloud c LEFT JOIN history h ON c.report=h.id LEFT JOIN recovered r ON r.id=c.id
                 ORDER BY c.rowid DESC''')
             return [dict(**dict(r),checkpoints=json.loads(r['steps'] or '[]')) for r in rows]

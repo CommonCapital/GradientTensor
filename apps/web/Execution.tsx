@@ -78,7 +78,7 @@ export function Execution({job,valid,portable,busy,started}:{job:Spec,valid:bool
   </>
 }
 
-type Remote={checkpoints:number[],id:string,ref:string,status:string,report:string|null,recovered?:number}
+type Remote={checkpoints:number[],id:string,ref:string,status:string,report:string|null,recovered?:number,planned?:number|null}
 export function CloudRuns({finished}:{finished:()=>void}){
   const [rows,list]=useState<Remote[]>([])
   const [generation,refreshNow]=useState(0)
@@ -116,8 +116,8 @@ export function CloudRuns({finished}:{finished:()=>void}){
         search(j.id);warn('')
         try{await api('cloud/'+j.id+'/recover',{});refreshNow(n=>n+1)}catch(e){warn(String(e))}finally{search('')}
       }}>{searching===j.id?'Checking Kaggle output…':'Find checkpoints to recover'}</button>}
-      {j.status==='failed'&&!j.recovered&&<p>The notebook finished but training crashed. Sealed checkpoints in its output can continue the run.</p>}
+      {j.status==='failed'&&!j.recovered&&<p>The notebook finished but training crashed. If it saved a checkpoint first, the run can continue from there.</p>}
       {!!j.recovered&&<p>Recovered from a failed run. Its sealed checkpoints passed manifest checks. Full hashes are verified when the continuation starts.</p>}
-      {!!j.checkpoints.length&&<Resume id={j.id} cloud steps={j.checkpoints} started={()=>refreshNow(n=>n+1)}/>}</div>)}
+      {!!j.checkpoints.length&&<Resume id={j.id} cloud planned={j.planned} steps={j.checkpoints} started={()=>refreshNow(n=>n+1)}/>}</div>)}
   </section>
 }
