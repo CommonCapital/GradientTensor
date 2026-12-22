@@ -1,7 +1,7 @@
 import json
 import os
 import platform
-from . import devices, checkpoints
+from . import devices, checkpoints, evaluation, card
 import time
 from importlib.metadata import version
 
@@ -115,10 +115,10 @@ def train(db, job):
         return torch.tensor([x],device=device)
 
     @torch.no_grad()
-    def evaluate(net, split='validation'):
+    def evaluate(net, split='validation', limit=None):
         net.eval()
         losses, predictions = [], []
-        for ids, labels, n in data[split]:
+        for ids, labels, n in data[split][:limit]:
             losses.append(net(tensor(ids),labels=tensor(labels)).loss.item())
             output = net.generate(tensor(ids[:n]),attention_mask=tensor([1]*n),
                 pad_token_id=tok.eos_token_id,eos_token_id=tok.eos_token_id,
@@ -134,6 +134,15 @@ def train(db, job):
     before = evaluate(model)
     test_before = evaluate(model,"test")
     event(db,job,baseline=before['loss'])
+    progress=[]
+    small=len(data['validation'])<=evaluation.PROGRESS_ROWS
+    def track(step,score=None):
+        # Greedy scoring uses no random numbers, so checks do not change training or exact resume.
+        training=model.training
+        score=score if score and small else evaluate(model,limit=evaluation.PROGRESS_ROWS)
+        progress.append(dict(step=step,loss=score['loss'],accuracy=score['accuracy']))
+        event(db,job,validation_step=step,validation_loss=score['loss'],validation_accuracy=score['accuracy'])
+        model.train(training)
     if spec.objective=='grpo':
         from .grpo import optimize
         signature=checkpoints.signature(folder,spec,device)
@@ -143,7 +152,7 @@ def train(db, job):
                 raise ValueError('Resume fingerprint mismatch')
             source=checkpoints.location(parent,resumed)
             event(db,job,parent=parent.name,resumed_from=resumed)
-        if not optimize(model,tok,spec,splits['train'],folder,db,job,signature,source):
+        if not optimize(model,tok,spec,splits['train'],folder,db,job,signature,source,track):
             return
     else:
         signature=checkpoints.signature(folder,spec,device)
@@ -152,6 +161,9 @@ def train(db, job):
                 raise ValueError('Resume fingerprint mismatch')
             checkpoints.restore(checkpoints.location(parent,resumed),resumed,model,optimizer,device)
             event(db,job,parent=parent.name,resumed_from=resumed)
+            track(resumed)
+        else:
+            track(0,before)
         model.train()
         for step in range(resumed+1,spec.steps+1):
             if db.execute('SELECT status FROM jobs WHERE id=?',(job,)).fetchone()[0]=='cancelling':
@@ -171,6 +183,8 @@ def train(db, job):
             event(db,job,step=step,loss=loss.item())
             if step%25==0 or step==spec.steps:
                 checkpoints.save(folder,step,model,optimizer,signature)
+            if step%evaluation.PROGRESS_EVERY==0 and step<spec.steps:
+                track(step)
     changed = [k for k,p in params.items() if not torch.equal(initial[k],p.detach().cpu())]
     if not changed and spec.reward:
         raise RuntimeError("No GRPO update. Inspect flat rewards and adjust the prompt, weights or rollout budget.")
@@ -178,6 +192,9 @@ def train(db, job):
         raise RuntimeError('Adapter update or base freeze check failed')
     after = evaluate(model)
     test_after = evaluate(model,"test")
+    track(spec.steps,after)
+    comparison={k:evaluation.compare(a['predictions'],b['predictions'],splits[k])
+                for k,a,b in (('validation',before,after),('test',test_before,test_after))}
     export = folder/'adapter'
     model.save_pretrained(export)
     tok.save_pretrained(export)
@@ -194,7 +211,8 @@ def train(db, job):
     if evaluate(restored)['predictions'] != after['predictions']:
         raise RuntimeError('Export reload mismatch')
     sample_memory()
-    report = dict(parent_job=parent.name if parent else None,resumed_from=resumed,
+    report = dict(comparison=comparison,progress=progress,counts={k:len(v) for k,v in splits.items()},
+        parent_job=parent.name if parent else None,resumed_from=resumed,
         checkpoint_steps=checkpoints.checkpoints(folder),
         mps_sampled_bytes=max(mps_samples,default=None),split_hash=digest((folder/'splits.json').read_bytes()),
         settings=spec.model_dump(exclude={'rows','reward'}),method=spec.method,memory=estimate(spec),train_peak_bytes=train_peak,
@@ -208,8 +226,10 @@ def train(db, job):
         hardware=torch.cuda.get_device_name() if device=='cuda' else ('Apple Metal · ' if device=='mps' else '')+platform.machine(),
         seconds=time.monotonic()-start,peak_bytes=torch.cuda.max_memory_allocated() if device=='cuda' else None,
         packages={k:version(k) for k in ['torch','transformers','peft']},
-        adapter=fingerprint(export),base=fingerprint(folder/'base'),
+        base=fingerprint(folder/'base'),
         config_hash=digest((folder/'job.json').read_bytes()),reload_verified=True)
+    (export/'README.md').write_text(card.render(report),encoding='utf-8')
+    report['adapter']=fingerprint(export)
     (folder/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
     event(db,job,validation=after['loss'])
 

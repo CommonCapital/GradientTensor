@@ -1,0 +1,84 @@
+"""Model card for an exported adapter, generated only from the recorded run report.
+
+Cards travel with shared adapters, so they never contain dataset examples or generated text.
+"""
+from .core import QWEN
+from .evaluation import summarize
+
+NAMES={'demo':'Tiny GPT-2 (random fixture)','distilgpt2':'DistilGPT2','smollm2':'SmolLM2-135M',QWEN:'Qwen2.5-0.5B Instruct'}
+LICENSES={'distilgpt2':'Apache-2.0','smollm2':'Apache-2.0',QWEN:'Apache-2.0'}
+
+
+def clean(value):
+    """Reports can be imported from files: keep values on one line and inert in Markdown and YAML."""
+    return ''.join(c for c in str(value) if c.isprintable() and c not in '`|<>[]"\\')[:200]
+
+
+def score(s):
+    return f'{s["correct"]}/{s["n"]} ({100*s["low"]:.0f}–{100*s["high"]:.0f}%)'
+
+
+def render(report):
+    model=report['model']
+    source=report.get('source') or {}
+    settings=report.get('settings') or {}
+    summary=summarize(report)
+    test=summary['test']
+    rl=report.get('objective','sft')=='grpo'
+    method='QLoRA' if report.get('method')=='qlora' else 'LoRA'
+    name=clean(NAMES.get(model) or source.get('repo') or model)
+    repo=clean(source['repo']) if source.get('repo') else None
+    revision=clean(source.get('revision') or source.get('sha') or '')
+    license=clean(LICENSES.get(model) or source.get('license') or 'not recorded')
+    out=['---','library_name: peft']
+    if repo:
+        out.append(f'base_model: "{repo}"')
+    out+=['tags:','- gradienttensor','- '+('grpo' if rl else 'sft'),'- lora','---','',
+        f'# {name} · {"GRPO" if rl else "supervised"} {method} adapter','',
+        'Trained with GradientTensor. This card was generated from the run report; nothing here was reviewed by a person.','',
+        '## Model','',
+        f'- Base: {name}'+(f' ({repo}'+(f' at {revision}' if revision else '')+')' if repo else ''),
+        f'- Base licence: {license}. It applies to the base model; choose and state a licence for this adapter before sharing it.',
+        f'- Files: LoRA adapter only. The base model is required.','','## Training','']
+    counts=report.get('counts')
+    if counts:
+        out.append(f'- Data: {counts["train"]} training, {counts["validation"]} validation and {counts["test"]} test examples. '
+                   'Source, consent and licence of the data are not recorded: add them before sharing.')
+    if report.get('split_hash'):
+        out.append(f'- Split fingerprint: {clean(report["split_hash"])[:16]}')
+    out.append(f'- Steps: {report["steps"]}'+''.join(f', {label} {clean(settings[k])}' for k,label in
+        (('lr','learning rate'),('rank','rank'),('seed','seed')) if k in settings))
+    if rl and report.get('reward'):
+        r=report['reward']
+        out.append(f'- Reward: {clean(r["template"])}, correctness weight {clean(r["correctness"])}, format weight {clean(r["format"])}, '
+                   f'{clean(r["group"])} responses per prompt, up to {clean(r["tokens"])} tokens')
+    if report.get('parent_job'):
+        out.append(f'- Continued from run {clean(report["parent_job"])[:12]} at step {clean(report.get("resumed_from"))}')
+    out.append(f'- Hardware: {clean(report["hardware"])}, {report["seconds"]:.0f} s')
+    if report.get('packages'):
+        out.append('- Packages: '+', '.join(f'{clean(k)} {clean(v)}' for k,v in sorted(report['packages'].items())))
+    out+=['','## Results','','Exact match with 95% ranges, on held-out examples not used for training.','',
+        '| | Before | After |','|---|---:|---:|',
+        f'| Test exact match | {score(test["before"])} | {score(test["after"])} |',
+        f'| Validation loss | {report["before"]["loss"]:.4f} | {report["after"]["loss"]:.4f} |','']
+    if test['regressed'] is not None:
+        out+=[f'Compared with the base model, {len(test["improved"])} test answers became correct and {len(test["regressed"])} became wrong.','']
+    if summary['warnings']:
+        out+=['**Check before relying on this adapter:**','']+['- '+w for w in summary['warnings']]+['']
+    out+=['## Intended use and limits','',
+        '- Intended for experiments on prompts like the training data. Other uses are untested.',
+        '- Test and training examples come from one dataset, so scores do not show wider ability.',
+        '- Not evaluated for safety, bias or harmful output. Human review is needed before any use that affects people.',
+        '- Reload check: '+('the saved adapter reproduced the trained model.' if report.get('reload_verified') else 'not verified.'),'']
+    if repo:
+        separator="tokenizer.apply_chat_template([dict(role='user',content='YOUR PROMPT')],tokenize=False,add_generation_prompt=True)" \
+            if model==QWEN else ("'YOUR PROMPT'" if rl else "'YOUR PROMPT'+'\\n'")
+        pin=f",revision='{revision}'" if revision else ''
+        out+=['## Use','','```python','from peft import PeftModel','from transformers import AutoModelForCausalLM, AutoTokenizer','',
+            f"tokenizer=AutoTokenizer.from_pretrained('{repo}'{pin})",
+            f"base=AutoModelForCausalLM.from_pretrained('{repo}'{pin})",
+            "model=PeftModel.from_pretrained(base,'PATH_TO_THIS_FOLDER')",
+            f'text={separator}',
+            "inputs=tokenizer(text,return_tensors='pt',add_special_tokens=False)",
+            'print(tokenizer.decode(model.generate(**inputs,max_new_tokens=32,do_sample=False,repetition_penalty=1.0)[0]))','```','']
+    return '\n'.join(out)

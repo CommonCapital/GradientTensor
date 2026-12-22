@@ -9,10 +9,11 @@ from pathlib import Path
 from .rewards import score
 from . import checkpoints
 from .models import render
+from .evaluation import PROGRESS_EVERY
 from .store import event
 
 
-def optimize(model,tok,spec,rows,folder,db,job,signature,source=None):
+def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None):
     from datasets import Dataset
     from transformers import TrainerCallback
     from trl import GRPOConfig, GRPOTrainer
@@ -34,6 +35,11 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None):
         return rewards
 
     class Monitor(TrainerCallback):
+        def on_train_begin(self,args,state,control,**kwargs):
+            # After TRL has loaded the checkpoint adapter, so a resumed run starts from restored weights.
+            if track:
+                track(state.global_step)
+
         def on_log(self,args,state,control,logs=None,**kwargs):
             if logs and 'loss' in logs:
                 if not math.isfinite(logs['loss']):
@@ -45,6 +51,8 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None):
             if db.execute('SELECT status FROM jobs WHERE id=?',(job,)).fetchone()[0]=='cancelling':
                 control.should_training_stop=True
                 control.should_save=True
+            elif track and state.global_step%PROGRESS_EVERY==0 and state.global_step<state.max_steps:
+                track(state.global_step)
             if state.global_step>=state.max_steps:
                 control.should_save=True
             return control

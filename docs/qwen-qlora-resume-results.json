@@ -1,0 +1,317 @@
+{
+ "events": [
+  {
+   "device": "cuda"
+  },
+  {
+   "baseline": 3.749204182624817
+  },
+  {
+   "parent": "91794d21f8894cd2acb83f3133f069eb",
+   "resumed_from": 25
+  },
+  {
+   "loss": 0.00031934393336996436,
+   "step": 26
+  },
+  {
+   "loss": 0.00032559988903813064,
+   "step": 27
+  },
+  {
+   "loss": 0.00025738621479831636,
+   "step": 28
+  },
+  {
+   "loss": 0.0003384666342753917,
+   "step": 29
+  },
+  {
+   "loss": 0.0001831439876696095,
+   "step": 30
+  },
+  {
+   "loss": 0.00021335305063985288,
+   "step": 31
+  },
+  {
+   "loss": 0.0002644148771651089,
+   "step": 32
+  },
+  {
+   "loss": 0.00018207234097644687,
+   "step": 33
+  },
+  {
+   "loss": 0.00019589578732848167,
+   "step": 34
+  },
+  {
+   "loss": 0.00013570947339758277,
+   "step": 35
+  },
+  {
+   "loss": 0.0003037932619918138,
+   "step": 36
+  },
+  {
+   "loss": 0.00016401523316744715,
+   "step": 37
+  },
+  {
+   "loss": 0.0001558514341013506,
+   "step": 38
+  },
+  {
+   "loss": 0.00013201456749811769,
+   "step": 39
+  },
+  {
+   "loss": 0.00012915415572933853,
+   "step": 40
+  },
+  {
+   "validation": 0.00013140586888766849
+  }
+ ],
+ "report": {
+  "adapter": {
+   "README.md": "6b95375f507809c480d15e683ecaf6c69fe91a26adef775e1ce4032df12c7d56",
+   "adapter_config.json": "928c1f48849a2b59787f525090113d58770e0f0343b04fa8d14170f2ceb483c9",
+   "adapter_model.safetensors": "1e61da1f81010d3ee1ba84bac5d7f48ef5dae475e86b0cd36f5fb95784aa8684",
+   "added_tokens.json": "58b54bbe36fc752f79a24a271ef66a0a0830054b4dfad94bde757d851968060b",
+   "chat_template.jinja": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+   "merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+   "special_tokens_map.json": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd",
+   "tokenizer.json": "9c5ae00e602b8860cbd784ba82a8aa14e8feecec692e7076590d014d7b7fdafa",
+   "tokenizer_config.json": "0a04a9d7d4a62b28482bdfe726c122756de85714fb64166ace92ae75b8f57614",
+   "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+  },
+  "after": {
+   "accuracy": 1.0,
+   "loss": 0.00013140586888766849,
+   "predictions": [
+    "positive",
+    "positive",
+    "negative",
+    "negative",
+    "positive",
+    "negative",
+    "negative",
+    "positive",
+    "negative",
+    "negative"
+   ]
+  },
+  "base": {
+   "added_tokens.json": "58b54bbe36fc752f79a24a271ef66a0a0830054b4dfad94bde757d851968060b",
+   "chat_template.jinja": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+   "config.json": "721494f43a860f50049e06ae1bb4e15237352fcce3bb09543f214ea48bb8ad16",
+   "generation_config.json": "328bb5cae68a745d829527939ea18d7514d1c4e783bd422fcb445f231d79e466",
+   "merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+   "model.safetensors": "d3d696bba4eb2f74f95ab66c3a10cc5b60f8699a0fa22f7f30dd932aef49547d",
+   "special_tokens_map.json": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd",
+   "tokenizer.json": "9c5ae00e602b8860cbd784ba82a8aa14e8feecec692e7076590d014d7b7fdafa",
+   "tokenizer_config.json": "0a04a9d7d4a62b28482bdfe726c122756de85714fb64166ace92ae75b8f57614",
+   "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+  },
+  "before": {
+   "accuracy": 0.0,
+   "loss": 3.749204182624817,
+   "predictions": [
+    "Sentiment: The album was amazing.",
+    "Sentiment: Wowed",
+    "I'm sorry, but I am Qwen, a language",
+    "I'm sorry, but I am Qwen, not a",
+    "Sentiment: Positive",
+    "I'm sorry to hear that the meal was terrible. I",
+    "The sentiment of \"The meal was bad\" is negative.",
+    "Sentiment: The song was great.",
+    "I'm sorry, but I can't assist with that.",
+    "I'm sorry, but I am Qwen, not a"
+   ]
+  },
+  "changed": [
+   "base_model.model.model.layers.0.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.0.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.0.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.0.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.1.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.1.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.1.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.1.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.2.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.2.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.2.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.2.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.3.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.3.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.3.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.3.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.4.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.4.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.4.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.4.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.5.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.5.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.5.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.5.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.6.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.6.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.6.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.6.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.7.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.7.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.7.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.7.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.8.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.8.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.8.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.8.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.9.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.9.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.9.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.9.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.10.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.10.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.10.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.10.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.11.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.11.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.11.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.11.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.12.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.12.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.12.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.12.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.13.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.13.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.13.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.13.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.14.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.14.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.14.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.14.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.15.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.15.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.15.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.15.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.16.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.16.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.16.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.16.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.17.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.17.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.17.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.17.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.18.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.18.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.18.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.18.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.19.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.19.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.19.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.19.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.20.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.20.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.20.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.20.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.21.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.21.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.21.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.21.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.22.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.22.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.22.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.22.self_attn.v_proj.lora_B.default.weight",
+   "base_model.model.model.layers.23.self_attn.q_proj.lora_A.default.weight",
+   "base_model.model.model.layers.23.self_attn.q_proj.lora_B.default.weight",
+   "base_model.model.model.layers.23.self_attn.v_proj.lora_A.default.weight",
+   "base_model.model.model.layers.23.self_attn.v_proj.lora_B.default.weight"
+  ],
+  "checkpoint_steps": [
+   40
+  ],
+  "config_hash": "ac7f2d8c6fd1f8147c734725c3d00ff6589e64ba8a8520396b7dfb326a7350b7",
+  "device": "cuda",
+  "hardware": "Tesla T4",
+  "job": "f8fc721e6bfa46369954a08776675516",
+  "memory": {
+   "adapter_bytes": 8650752,
+   "base_bytes": 741534054,
+   "planned_bytes": 2910966476,
+   "workspace_bytes": 1150812160
+  },
+  "method": "qlora",
+  "model": "qwen2.5-0.5b",
+  "mps_sampled_bytes": null,
+  "objective": "sft",
+  "packages": {
+   "peft": "0.18.1",
+   "torch": "2.11.0+cu130",
+   "transformers": "4.57.6"
+  },
+  "parent_job": "91794d21f8894cd2acb83f3133f069eb",
+  "peak_bytes": 1630832128,
+  "quantization": {
+   "bitsandbytes": "0.49.2",
+   "compute": "float16",
+   "double_quant": true,
+   "format": "NF4"
+  },
+  "reload_verified": true,
+  "reserved_bytes": 1925185536,
+  "resumed_from": 25,
+  "reward": null,
+  "seconds": 46.481088684999975,
+  "settings": {
+   "lr": 0.0002,
+   "method": "qlora",
+   "model": "qwen2.5-0.5b",
+   "objective": "sft",
+   "rank": 8,
+   "seed": 42,
+   "steps": 40
+  },
+  "source": {
+   "repo": "Qwen/Qwen2.5-0.5B-Instruct",
+   "revision": "7ae557604adf67be50417f59c2c2f167def9a775"
+  },
+  "split_hash": "cafaaedabaf512f1079a482c889c42ee7842894604ae28d10dfd67bc41ad8087",
+  "steps": 40,
+  "test_after": {
+   "accuracy": 1.0,
+   "loss": 0.0001314777444349602,
+   "predictions": [
+    "positive",
+    "positive",
+    "positive",
+    "negative",
+    "negative",
+    "positive",
+    "positive",
+    "positive",
+    "negative",
+    "negative"
+   ]
+  },
+  "test_before": {
+   "accuracy": 0.0,
+   "loss": 3.5401108264923096,
+   "predictions": [
+    "The sentiment of \"The meal was great\" is generally positive",
+    "The sentiment of \"The meal was excellent\" is positive and",
+    "Sentiment: Excellent.",
+    "I'm sorry, but I can't assist with that.",
+    "I'm sorry, but I am Qwen, not a",
+    "The sentiment of \"The game was wonderful\" is positive and",
+    "Sentiment: Excellent",
+    "Sentiment: The album was wonderful.",
+    "I'm sorry, but I am Qwen, not a",
+    "I'm sorry, but I am Qwen, not a"
+   ]
+  },
+  "train_peak_bytes": 988065792,
+  "trainer": "torch"
+ }
+}

@@ -16,8 +16,11 @@ export async function api<T>(path:string,body?:unknown,method?:'PUT'|'DELETE'|'P
   return data
 }
 export function download(spec:unknown,name="job.json"){
+  save(JSON.stringify(spec,null,2),name,'application/json')
+}
+export function save(text:string,name:string,type='text/plain'){
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([JSON.stringify(spec,null,2)],{type:'application/json'}))
+  link.href=URL.createObjectURL(new Blob([text],{type}))
   link.download=name
   link.click()
   URL.revokeObjectURL(link.href)

@@ -13,6 +13,39 @@ class Metrics(BaseModel):
     predictions: list[str] = Field(max_length=500)
 
 
+class Range(BaseModel):
+    model_config = ConfigDict(strict=True,allow_inf_nan=False)
+    correct: int = Field(ge=0)
+    n: int = Field(ge=1)
+    low: float = Field(ge=0,le=1)
+    high: float = Field(ge=0,le=1)
+
+
+class Example(BaseModel):
+    model_config = ConfigDict(strict=True)
+    prompt: str
+    reference: str
+    before: str
+    after: str
+
+
+class Comparison(BaseModel):
+    model_config = ConfigDict(strict=True)
+    before: Range
+    after: Range
+    improved: list[int]
+    regressed: list[int]
+    collapsed: bool
+    examples: list[Example] = Field(max_length=5)
+
+
+class Point(BaseModel):
+    model_config = ConfigDict(strict=True,allow_inf_nan=False)
+    step: int = Field(ge=0,le=1000)
+    loss: float
+    accuracy: float = Field(ge=0,le=1)
+
+
 class Report(BaseModel):
     model_config = ConfigDict(strict=True,allow_inf_nan=False,extra='allow')
     job: str = Field(pattern='^[0-9a-f]{32}$')
@@ -29,6 +62,8 @@ class Report(BaseModel):
     after: Metrics
     test_before: Metrics
     test_after: Metrics
+    comparison: dict[Literal['validation','test'],Comparison] | None=None
+    progress: list[Point] = Field(default=[],max_length=100)
 
 
 class Result(BaseModel):

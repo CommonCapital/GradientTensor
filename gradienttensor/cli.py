@@ -1,7 +1,7 @@
 import argparse
 import csv
 from .devices import Device
-from . import play_service, checkpoints, datasets, hub, history, execution
+from . import card, evaluation, play_service, checkpoints, datasets, hub, history, execution
 from .memory import estimate
 from .rewards import Preview, score
 from .core import counting
@@ -127,7 +127,17 @@ def application(token):
         result=history.read(key)
         if result is None:
             raise HTTPException(404,'Report not found')
-        return result
+        return dict(result,summary=evaluation.summarize(result['report']))
+
+    @app.get('/api/history/{key}/card')
+    def model_card(key: str):
+        result=history.read(key)
+        if result is None:
+            raise HTTPException(404,'Report not found')
+        try:
+            return dict(name=f'model-card-{key[:8]}.md',text=card.render(result['report']))
+        except (KeyError,TypeError,ValueError,AttributeError) as exc:
+            raise HTTPException(422,'This report lacks the fields needed for a model card') from exc
 
     @app.get('/api/hub/{operation}')
     def discover(operation: str, q: str):

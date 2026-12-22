@@ -10,6 +10,7 @@ First alpha. Interfaces and file formats can still change.
 - Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 and pinned public GPT-2 models.
 - Playground that compares up to three adapters with their base, plus an adapter library with export, verification and import.
 - Checkpoint resume for SFT and GRPO, and recovery of crashed Kaggle runs.
+- Model card in every adapter export, uncertainty ranges, result warnings and validation checks during training.
 - Apache-2.0 licence, pinned dependency versions and automated tests.
 
 ### Fixed

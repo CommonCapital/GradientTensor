@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - name: services
-            tests: tests/test_pipeline.py tests/test_recovery.py
+            tests: tests/test_pipeline.py tests/test_recovery.py tests/test_evaluation.py
           - name: training
             tests: tests/test_qwen.py tests/test_grpo_resume.py tests/test_playground.py
     name: python (${{ matrix.name }})

@@ -1,0 +1,74 @@
+"""Turn before/after scores into honest comparisons. No model code: works on saved reports."""
+import math
+
+PROGRESS_ROWS = 50   # Validation examples scored during training, so checks stay cheap on large datasets.
+PROGRESS_EVERY = 25  # Same cadence as checkpoints.
+
+
+def interval(correct,n,z=1.96):
+    """95% Wilson score interval. Unlike the normal approximation it stays sensible at 0/n and n/n."""
+    if not n:
+        return dict(correct=correct,n=n,low=0.,high=1.)
+    p=correct/n
+    scale=1+z*z/n
+    centre=(p+z*z/(2*n))/scale
+    half=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/scale
+    return dict(correct=correct,n=n,low=max(0.,centre-half),high=min(1.,centre+half))
+
+
+def compare(before,after,rows):
+    """Per-example comparison. before/after are prediction lists in the same order as rows."""
+    was=[p.strip()==r.completion for p,r in zip(before,rows,strict=True)]
+    now=[p.strip()==r.completion for p,r in zip(after,rows,strict=True)]
+    regressed=[i for i,(a,b) in enumerate(zip(was,now)) if a and not b]
+    answers={p.strip() for p in after}
+    return dict(before=interval(sum(was),len(rows)),after=interval(sum(now),len(rows)),
+        improved=[i for i,(a,b) in enumerate(zip(was,now)) if b and not a],regressed=regressed,
+        # One answer for every prompt can still score well on an unbalanced or two-label dataset.
+        collapsed=len(answers)==1 and len({r.completion for r in rows})>1,
+        examples=[dict(prompt=rows[i].prompt,reference=rows[i].completion,
+                       before=before[i].strip(),after=after[i].strip()) for i in regressed[:5]])
+
+
+def summarize(report):
+    """Summary for any saved report. Reports from older versions lack per-example references."""
+    saved=(report.get('comparison') or {}).get('test')
+    if saved:
+        test=saved
+    else:
+        def score(s):
+            n=len(s['predictions'])
+            return interval(min(n,round(s['accuracy']*n)),n)
+        test=dict(before=score(report['test_before']),after=score(report['test_after']),
+                  improved=None,regressed=None,collapsed=None,examples=[])
+    return dict(test=test,progress=report.get('progress') or [],warnings=warnings(report,test))
+
+
+def examples(n):
+    return f'{n} test example'+('' if n==1 else 's')
+
+
+def warnings(report,test):
+    notes=[]
+    before,after=test['before'],test['after']
+    n=after['n']
+    if after['correct']<before['correct']:
+        notes.append(f'Test exact match fell from {before["correct"]}/{n} to {after["correct"]}/{n}.')
+    if test['regressed']:
+        notes.append(f'The base model answered {examples(len(test["regressed"]))} correctly that the trained model now gets wrong.')
+    if test['collapsed']:
+        notes.append('The trained model gave the same answer to every test prompt.')
+    if n<30:
+        notes.append(f'Only {examples(n)}. Treat the score as a rough check.')
+    if after['correct']!=before['correct'] and after['low']<=before['high'] and before['low']<=after['high']:
+        notes.append('The uncertainty ranges overlap, so the change may be chance.')
+    if report['after']['loss']>report['before']['loss']:
+        notes.append('Validation loss is higher than before training.')
+    points=report.get('progress') or []
+    if len(points)>2:
+        best=min(points,key=lambda p:p['loss'])
+        last=points[-1]
+        if best['step']!=last['step'] and last['loss']>best['loss']*1.05+1e-3:
+            notes.append(f'Validation loss was lowest at step {best["step"]} and rose afterwards. '
+                         'Fewer steps may generalize better.')
+    return notes
