@@ -1,0 +1,219 @@
+import json
+import os
+import platform
+from . import devices, checkpoints
+import time
+from importlib.metadata import version
+
+from .core import QWEN, Spec, digest
+from .memory import estimate
+from .models import smollm, qwen, saved, render, demo, fingerprint, load
+from .store import ROOT, connect, event, finish, worker_lock
+
+
+def encode(tok, row, limit, model='demo', objective='sft'):
+    prompt = tok.encode(render(tok,model,objective,row.prompt), add_special_tokens=False)
+    answer = tok.encode(row.completion, add_special_tokens=False) + [tok.eos_token_id]
+    if not prompt or len(prompt + answer) > limit:
+        raise ValueError(f'Empty prompt tokens or example exceeds {limit} tokens')
+    return prompt + answer, [-100]*len(prompt) + answer, len(prompt)
+
+
+def run(job):
+    with worker_lock(ROOT/'runs'/job):
+        run_locked(job)
+
+
+def run_locked(job):
+    db = connect()
+    try:
+        train(db, job)
+        if db.execute('SELECT status FROM jobs WHERE id=?',(job,)).fetchone()[0]=='running':
+            from .history import Result, save
+            report=json.loads((ROOT/'runs'/job/'report.json').read_text())
+            events=[json.loads(r[0]) for r in db.execute('SELECT payload FROM events WHERE job=? ORDER BY seq',(job,))]
+            save(Result(report=report,events=events))
+        finish(db,job,'completed')
+    except Exception as error:
+        finish(db,job,'failed',str(error))
+        raise
+
+
+def train(db, job):
+    import torch
+    from transformers import set_seed
+    from peft import LoraConfig, get_peft_model, PeftModel
+
+    start = time.monotonic()
+    folder = ROOT/'runs'/job
+    spec = Spec.model_validate_json((folder/'job.json').read_text())
+    set_seed(spec.seed)
+    device=devices.resolve(spec,os.getenv('GT_DEVICE','auto'),devices.available(torch))
+    event(db,job,device=device)
+    mps_samples=[]
+    def sample_memory():
+        if device=='mps':
+            mps_samples.append(torch.mps.current_allocated_memory())
+    if device == 'cuda':
+        torch.cuda.reset_peak_memory_stats()
+    quant = spec.method=='qlora'
+    resumed=0
+    parent=None
+    if (folder/'resume.json').is_file():
+        import shutil
+        from pathlib import Path
+        link=json.loads((folder/'resume.json').read_text())
+        parent=Path(link['parent'])
+        resumed=link['step']
+        expected=checkpoints.verify(parent,resumed,spec)
+        if expected['device']!=device:
+            raise ValueError('Resume requires the original device type')
+        if checkpoints.signature(parent,spec,device)!=expected:
+            raise ValueError('Parent base, split or training packages changed')
+        shutil.copytree(parent/'base',folder/'base')
+        if (parent/'source.json').exists():
+            shutil.copyfile(parent/'source.json',folder/'source.json')
+        base,tok=saved(folder,spec.model,quant)
+    elif spec.model=='smollm2':
+        base,tok = smollm(folder,quant)
+    elif spec.model==QWEN:
+        base,tok = qwen(folder,quant)
+    elif spec.model.startswith('hf:'):
+        from .models import hub_model
+        base,tok = hub_model(folder,spec.model)
+    elif spec.model == 'demo':
+        base, tok = demo()
+    elif spec.model == 'distilgpt2':
+        from .models import pretrained
+        base, tok = pretrained(folder)
+    else:
+        path = ROOT/'models'/spec.model
+        if digest(json.dumps(fingerprint(path)).encode()) != spec.model:
+            raise ValueError('Model snapshot changed')
+        base, tok = load(path)
+    if not (folder/'base').exists():
+        base.save_pretrained(folder/'base')
+        tok.save_pretrained(folder/'base')
+    splits = spec.split()
+    (folder/'splits.json').write_text(json.dumps(
+        {k:[r.model_dump() for r in rows] for k,rows in splits.items()}))
+    data = {k:[encode(tok,r,min(base.config.max_position_embeddings,512),spec.model,spec.objective) for r in rows]
+            for k,rows in splits.items()}
+    if spec.reward and any(n+spec.reward.tokens>512 for rows in data.values() for _,_,n in rows):
+        raise ValueError('Prompt plus rollout exceeds 512 tokens')
+    gpt2 = base.config.model_type=='gpt2'
+    model = get_peft_model(base,LoraConfig(task_type='CAUSAL_LM',r=spec.rank,
+        lora_alpha=2*spec.rank,target_modules=['c_attn'] if gpt2 else ['q_proj','v_proj'],
+        fan_in_fan_out=gpt2))
+    if not quant:
+        model.to(device)
+    params = dict(model.named_parameters())
+    initial = {k:p.detach().cpu().clone() for k,p in params.items()}
+    optimizer = torch.optim.AdamW([p for p in params.values() if p.requires_grad],
+                                  lr=spec.lr,weight_decay=0)
+    def tensor(x):
+        return torch.tensor([x],device=device)
+
+    @torch.no_grad()
+    def evaluate(net, split='validation'):
+        net.eval()
+        losses, predictions = [], []
+        for ids, labels, n in data[split]:
+            losses.append(net(tensor(ids),labels=tensor(labels)).loss.item())
+            output = net.generate(tensor(ids[:n]),attention_mask=tensor([1]*n),
+                pad_token_id=tok.eos_token_id,eos_token_id=tok.eos_token_id,
+                max_new_tokens=min(spec.reward.tokens if spec.reward else 12,base.config.max_position_embeddings-n),do_sample=False)
+            predictions.append(tok.decode(output[0,n:],skip_special_tokens=True))
+        matches = sum(p.strip()==row.completion for p,row in zip(predictions,splits[split]))
+        return dict(loss=sum(losses)/len(losses),predictions=predictions,correct=matches,
+                    accuracy=matches/len(losses))
+
+    with db:
+        db.execute("UPDATE jobs SET status='running' WHERE id=? AND status='preparing'",(job,))
+    sample_memory()
+    before = evaluate(model)
+    test_before = evaluate(model,"test")
+    event(db,job,baseline=before['loss'])
+    if spec.objective=='grpo':
+        from .grpo import optimize
+        signature=checkpoints.signature(folder,spec,device)
+        source=None
+        if parent:
+            if signature!=expected:
+                raise ValueError('Resume fingerprint mismatch')
+            source=checkpoints.location(parent,resumed)
+            event(db,job,parent=parent.name,resumed_from=resumed)
+        if not optimize(model,tok,spec,splits['train'],folder,db,job,signature,source):
+            return
+    else:
+        signature=checkpoints.signature(folder,spec,device)
+        if parent:
+            if signature!=expected:
+                raise ValueError('Resume fingerprint mismatch')
+            checkpoints.restore(checkpoints.location(parent,resumed),resumed,model,optimizer,device)
+            event(db,job,parent=parent.name,resumed_from=resumed)
+        model.train()
+        for step in range(resumed+1,spec.steps+1):
+            if db.execute('SELECT status FROM jobs WHERE id=?',(job,)).fetchone()[0]=='cancelling':
+                if step-1>resumed and step-1 not in checkpoints.checkpoints(folder):
+                    checkpoints.save(folder,step-1,model,optimizer,signature)
+                return
+            ids, labels, _ = data['train'][(step-1)%len(data['train'])]
+            optimizer.zero_grad(set_to_none=True)
+            loss = model(tensor(ids),labels=tensor(labels)).loss
+            if not torch.isfinite(loss):
+                raise ArithmeticError('Nonfinite training loss')
+            loss.backward()
+            sample_memory()
+            torch.nn.utils.clip_grad_norm_(model.parameters(),1.,error_if_nonfinite=True)
+            optimizer.step()
+            sample_memory()
+            event(db,job,step=step,loss=loss.item())
+            if step%25==0 or step==spec.steps:
+                checkpoints.save(folder,step,model,optimizer,signature)
+    changed = [k for k,p in params.items() if not torch.equal(initial[k],p.detach().cpu())]
+    if not changed and spec.reward:
+        raise RuntimeError("No GRPO update. Inspect flat rewards and adjust the prompt, weights or rollout budget.")
+    if not changed or any('lora_' not in k for k in changed):
+        raise RuntimeError('Adapter update or base freeze check failed')
+    after = evaluate(model)
+    test_after = evaluate(model,"test")
+    export = folder/'adapter'
+    model.save_pretrained(export)
+    tok.save_pretrained(export)
+    train_peak = torch.cuda.max_memory_allocated() if device=='cuda' else None
+    fresh, tokenizer = saved(folder,spec.model,quant)
+    restored = PeftModel.from_pretrained(fresh,export)
+    if not quant:
+        restored.to(device)
+    restored.eval()
+    with torch.no_grad():
+        for ids,_,n in data['validation']:
+            inputs = tensor(ids[:n])
+            torch.testing.assert_close(model(inputs).logits,restored(inputs).logits,atol=1e-4,rtol=1e-4)
+    if evaluate(restored)['predictions'] != after['predictions']:
+        raise RuntimeError('Export reload mismatch')
+    sample_memory()
+    report = dict(parent_job=parent.name if parent else None,resumed_from=resumed,
+        checkpoint_steps=checkpoints.checkpoints(folder),
+        mps_sampled_bytes=max(mps_samples,default=None),split_hash=digest((folder/'splits.json').read_bytes()),
+        settings=spec.model_dump(exclude={'rows','reward'}),method=spec.method,memory=estimate(spec),train_peak_bytes=train_peak,
+        reserved_bytes=torch.cuda.max_memory_reserved() if device=='cuda' else None,
+        quantization=dict(format='NF4',double_quant=True,compute='float16',
+                          bitsandbytes=version('bitsandbytes')) if quant else None,
+        objective=spec.objective,reward=spec.reward.model_dump() if spec.reward else None,
+        trainer=version('trl') if spec.reward else 'torch',model=spec.model,steps=spec.steps,job=job,
+        source=json.loads((folder/'source.json').read_text()) if (folder/'source.json').exists() else None,
+        test_before=test_before,test_after=test_after,before=before,after=after,changed=changed,device=device,
+        hardware=torch.cuda.get_device_name() if device=='cuda' else ('Apple Metal · ' if device=='mps' else '')+platform.machine(),
+        seconds=time.monotonic()-start,peak_bytes=torch.cuda.max_memory_allocated() if device=='cuda' else None,
+        packages={k:version(k) for k in ['torch','transformers','peft']},
+        adapter=fingerprint(export),base=fingerprint(folder/'base'),
+        config_hash=digest((folder/'job.json').read_bytes()),reload_verified=True)
+    (folder/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
+    event(db,job,validation=after['loss'])
+
+
+if __name__ == '__main__':
+    import sys
+    run(sys.argv[1])

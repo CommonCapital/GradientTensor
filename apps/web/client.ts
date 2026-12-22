@@ -1,0 +1,28 @@
+export type Pair={prompt:string,completion:string}
+export type Reward={template:'math-v1'|'json-v1',correctness:number,format:number,group:number,tokens:number,temperature:number}
+export type Spec={method:'lora'|'qlora',objective:'sft'|'grpo',reward:Reward|null,model:string,steps:number,rank:number,lr:number,seed:number,rows:Pair[]}
+export type Job={id:string,status:string,detail:string}
+export type Run=Job & {checkpoints:number[],path:string,events:{loss?:number,device?:string}[],report?:{before:{loss:number},after:{loss:number}}}
+if(location.hash){
+  sessionStorage.setItem('token',location.hash.slice(1))
+  history.replaceState(null,'','/')
+}
+export async function api<T>(path:string,body?:unknown,method?:'PUT'|'DELETE'|'POST'):Promise<T>{
+  const res=await fetch('/api/'+path,{method:method??(body?'POST':'GET'),
+    headers:{Authorization:'Bearer '+sessionStorage.token,'Content-Type':'application/json'},
+    body:JSON.stringify(body)})
+  const data=await res.json()
+  if(!res.ok)throw Error(res.status===401?'Open the link printed by the server.':Array.isArray(data.detail)?data.detail.map((x:any)=>x.loc.slice(1).join('.')+' · '+x.msg).join(' / '):String(data.detail))
+  return data
+}
+export function download(spec:unknown,name="job.json"){
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(spec,null,2)],{type:'application/json'}))
+  link.download=name
+  link.click()
+  URL.revokeObjectURL(link.href)
+}
+
+export const QWEN='qwen2.5-0.5b'
+const names:Record<string,string>={smollm2:'SmolLM2-135M',demo:'Tiny GPT-2',distilgpt2:'DistilGPT2',[QWEN]:'Qwen2.5-0.5B Instruct'}
+export const modelName=(m:string)=>names[m]??(m.startsWith('hf:')?m.slice(3).split('@')[0]:m.slice(0,16))

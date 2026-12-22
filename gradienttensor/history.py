@@ -1,0 +1,68 @@
+import json
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .store import connect
+
+
+class Metrics(BaseModel):
+    model_config = ConfigDict(strict=True,allow_inf_nan=False)
+    loss: float
+    accuracy: float = Field(ge=0,le=1)
+    predictions: list[str] = Field(max_length=500)
+
+
+class Report(BaseModel):
+    model_config = ConfigDict(strict=True,allow_inf_nan=False,extra='allow')
+    job: str = Field(pattern='^[0-9a-f]{32}$')
+    model: str = Field(min_length=1,max_length=256)
+    hardware: str = Field(max_length=200)
+    steps: int = Field(ge=1,le=1000)
+    objective: Literal['sft','grpo']='sft'
+    method: Literal['lora','qlora']='lora'
+    split_hash: str | None=Field(default=None,pattern='^[0-9a-f]{64}$')
+    seconds: float = Field(ge=0)
+    peak_bytes: int | None=Field(default=None,ge=0)
+    reload_verified: bool
+    before: Metrics
+    after: Metrics
+    test_before: Metrics
+    test_after: Metrics
+
+
+class Result(BaseModel):
+    report: Report
+    events: list[dict] = Field(max_length=3000)
+
+    @model_validator(mode='after')
+    def check_size(self):
+        if len(json.dumps(self.model_dump(),ensure_ascii=False,allow_nan=False).encode())>6_000_000:
+            raise ValueError('Maximum report size is 6 MB')
+        return self
+
+
+def save(result):
+    payload=json.dumps(result.model_dump(),sort_keys=True,ensure_ascii=False,allow_nan=False)
+    key=result.report.job
+    with connect() as db:
+        db.execute('INSERT OR IGNORE INTO history(id,payload) VALUES (?,?)',(key,payload))
+        if db.execute('SELECT payload FROM history WHERE id=?',(key,)).fetchone()[0]!=payload:
+            raise ValueError('This run ID already has a different report')
+    return key
+
+
+def summaries():
+    with connect() as db:
+        rows=db.execute("""SELECT id,created,json_extract(payload,'$.report.model') AS model,
+              json_extract(payload,'$.report.method') AS method,
+              json_extract(payload,'$.report.objective') AS objective,
+              json_extract(payload,'$.report.hardware') AS hardware
+              FROM history ORDER BY rowid DESC""")
+        return [dict(row) for row in rows]
+
+
+def read(key):
+    with connect() as db:
+        row=db.execute('SELECT payload FROM history WHERE id=?',(key,)).fetchone()
+        return json.loads(row[0]) if row else None

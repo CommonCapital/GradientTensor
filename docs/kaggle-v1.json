@@ -1,0 +1,65 @@
+{
+  "before": {
+    "loss": 5.5173111915588375,
+    "predictions": [
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\n\n\n\n\n\n\n\n",
+      "\n\n\n\n\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd",
+      "\n\n\n\n\n\n\n\n\n\n\n\n"
+    ]
+  },
+  "after": {
+    "loss": 5.081417560577393,
+    "predictions": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ]
+  },
+  "changed": [
+    "base_model.model.transformer.h.0.attn.c_attn.lora_A.default.weight",
+    "base_model.model.transformer.h.0.attn.c_attn.lora_B.default.weight",
+    "base_model.model.transformer.h.1.attn.c_attn.lora_A.default.weight",
+    "base_model.model.transformer.h.1.attn.c_attn.lora_B.default.weight"
+  ],
+  "device": "cpu",
+  "hardware": "x86_64",
+  "seconds": 1.2308200339999757,
+  "peak_bytes": null,
+  "packages": {
+    "torch": "2.11.0+cpu",
+    "transformers": "4.57.6",
+    "peft": "0.18.1"
+  },
+  "adapter": {
+    "README.md": "b9afd1c59e1f8477d013188c428f8cd5d78f38b2ff2c7547ff82beb45b600a91",
+    "adapter_config.json": "338c1245a989fc0407c0b2818117adff4e71a7343614b2e15f0ba2e240ce9890",
+    "adapter_model.safetensors": "a47e8304e410ac135b4ffd17a4e0ce0580e9d353451c562efb0f619159683826",
+    "special_tokens_map.json": "5ae6bf43ed1935ab3783ed996ff1fa875f153a22d446525981e166745d829e28",
+    "tokenizer.json": "fa14f422de32bfb4c7b04b65df372b240e9b900981c0ebec4805ebfbe7a7d597",
+    "tokenizer_config.json": "b5a7c0a06b9e542091e9f369de1c560275662df0e74a09a276c17681ae997fec"
+  },
+  "base": {
+    "config.json": "1e0e04eb24c1dd21ded73bca25dc48ee7f720612b616ed8ab52a999278a624d0",
+    "generation_config.json": "1795c4ba8a409352a1ef4e189e9ab4686fd2e0949fdccc144d4e7a86b6694834",
+    "model.safetensors": "0fe596d2f641065358143a487cf2ffdbbecd5ffeb1a8b086c9f0bbff3b90e7e5",
+    "special_tokens_map.json": "5ae6bf43ed1935ab3783ed996ff1fa875f153a22d446525981e166745d829e28",
+    "tokenizer.json": "fa14f422de32bfb4c7b04b65df372b240e9b900981c0ebec4805ebfbe7a7d597",
+    "tokenizer_config.json": "b5a7c0a06b9e542091e9f369de1c560275662df0e74a09a276c17681ae997fec"
+  },
+  "config_hash": "067dd78173eee2218feb18a37663c09e32b84ae72b359091e28dceed8162f786",
+  "reload_verified": true
+}

@@ -1,0 +1,396 @@
+{
+ "session": "334e0a620387403d892d8481862e3b1f",
+ "ref": "nursan07/gradienttensor-334e0a620387403d",
+ "created": "2026-12-21 19:16:25",
+ "location": "kaggle",
+ "result": {
+  "device": "cpu",
+  "tokens": 3,
+  "decoding": {
+   "mode": "greedy",
+   "temperature": 0.7,
+   "top_p": 0.95,
+   "seed": 0
+  },
+  "objective": "sft",
+  "model": "distilgpt2",
+  "method": "lora",
+  "reward": null,
+  "columns": [
+   {
+    "id": "base",
+    "label": "Base model"
+   },
+   {
+    "id": "882812de8454444d856730f6777b59b2",
+    "label": "sentiment 150 steps"
+   },
+   {
+    "id": "9b1eb17d4b9e4253af0e0cda4ed49a4e",
+    "label": "sentiment 40 steps"
+   }
+  ],
+  "items": [
+   {
+    "text": "Review: The meal was great.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.23118348599999194,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.06367695099999082,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06295271100000832,
+      "exact": false
+     }
+    }
+   },
+   {
+    "text": "Review: The meal was excellent.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.07996713700001123,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.05902477000000772,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06025915500001133,
+      "exact": false
+     }
+    }
+   },
+   {
+    "text": "Review: The song was excellent.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I love the",
+      "tokens": 3,
+      "seconds": 0.07768493500000773,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.06142992799999547,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.05962944800000969,
+      "exact": false
+     }
+    }
+   },
+   {
+    "text": "Review: The book was dreadful.\nSentiment:",
+    "reference": "negative",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.077268408000009,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06339484899999093,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.059561236999996936,
+      "exact": true
+     }
+    }
+   },
+   {
+    "text": "Review: The show was terrible.\nSentiment:",
+    "reference": "negative",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.0771800770000084,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06173827399999254,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.060002893999978824,
+      "exact": true
+     }
+    }
+   },
+   {
+    "text": "Review: The game was wonderful.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.07615437299998007,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.058987648999988096,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.0610020459999987,
+      "exact": false
+     }
+    }
+   },
+   {
+    "text": "Review: The book was excellent.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.07817840600000636,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.06574010900001781,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06068750599999362,
+      "exact": false
+     }
+    }
+   },
+   {
+    "text": "Review: The album was wonderful.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.07676443299999391,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.08514677400000892,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.059134099999994305,
+      "exact": false
+     }
+    }
+   },
+   {
+    "text": "Review: The film was terrible.\nSentiment:",
+    "reference": "negative",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.07675164700000892,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06491927099997952,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06048002099998939,
+      "exact": true
+     }
+    }
+   },
+   {
+    "text": "Review: The album was bad.\nSentiment:",
+    "reference": "negative",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.0760475710000037,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.05871992400000181,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.05984487999998578,
+      "exact": true
+     }
+    }
+   },
+   {
+    "text": "Review: The museum was dull.\nSentiment:",
+    "reference": "negative",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.07559579499999813,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.059660680999996885,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.061152545999988206,
+      "exact": true
+     }
+    }
+   },
+   {
+    "text": "Review: The hotel was lovely.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.07648711900000649,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.05928126899999597,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.05849041299998703,
+      "exact": false
+     }
+    }
+   },
+   {
+    "text": "Review: The lecture was boring and far too long.\nSentiment:",
+    "reference": "negative",
+    "outputs": {
+     "base": {
+      "text": "I was really",
+      "tokens": 3,
+      "seconds": 0.08282657000000881,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06378953800000886,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.06183098699997913,
+      "exact": true
+     }
+    }
+   },
+   {
+    "text": "Review: The trip was a delight.\nSentiment:",
+    "reference": "positive",
+    "outputs": {
+     "base": {
+      "text": "I was very",
+      "tokens": 3,
+      "seconds": 0.0833256919999883,
+      "exact": false
+     },
+     "882812de8454444d856730f6777b59b2": {
+      "text": "positive",
+      "tokens": 2,
+      "seconds": 0.06102543899999091,
+      "exact": true
+     },
+     "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+      "text": "negative",
+      "tokens": 2,
+      "seconds": 0.061511972000005244,
+      "exact": false
+     }
+    }
+   }
+  ],
+  "summary": {
+   "base": {
+    "scored": 14,
+    "exact": 0,
+    "reward": null,
+    "tokens": 3.0,
+    "seconds": 0.08895826064285879
+   },
+   "882812de8454444d856730f6777b59b2": {
+    "scored": 14,
+    "exact": 14,
+    "reward": null,
+    "tokens": 2.0,
+    "seconds": 0.06332395899999758
+   },
+   "9b1eb17d4b9e4253af0e0cda4ed49a4e": {
+    "scored": 14,
+    "exact": 6,
+    "reward": null,
+    "tokens": 2.0,
+    "seconds": 0.06046713685713761
+   }
+  },
+  "id": "334e0a620387403d892d8481862e3b1f"
+ }
+}

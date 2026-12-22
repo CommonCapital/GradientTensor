@@ -1,0 +1,151 @@
+import json
+import subprocess
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+server = subprocess.Popen(['python3','-m','gradienttensor.cli','serve'],stdout=subprocess.PIPE,text=True)
+try:
+    address = server.stdout.readline().strip()
+    with sync_playwright() as p:
+        chrome = subprocess.check_output(['node','-e',"import('@sparticuz/chromium').then(async m=>console.log(await m.default.executablePath()))"],text=True).strip()
+        browser = p.chromium.launch(executable_path=chrome,args=['--disable-gpu'])
+        page = browser.new_page()
+        page.set_default_timeout(10000)
+        page.on('pageerror',lambda err:print('Page error',err))
+        page.goto(address)
+        def click(name):
+            page.get_by_role('button',name=name,exact=True).click()
+        click('Models')
+        page.get_by_role('button',name='SmolLM2-135M').click()
+        click('Training')
+        method=page.get_by_label('Parameter update',exact=True)
+        method.select_option('qlora')
+        page.get_by_text('GPU memory estimate',exact=False).wait_for()
+        page.get_by_label('Available GPU memory').fill('0.25')
+        page.get_by_text('Estimate exceeds',exact=False).wait_for()
+        with page.expect_download() as quant_download:
+            click('Download Kaggle notebook ↓')
+        quant_nb=json.loads(quant_download.value.path().read_text())
+        assert 'smollm2' in ''.join(quant_nb['cells'][0]['source'])
+        click('Models')
+        page.get_by_role('button',name='Qwen2.5-0.5B Instruct').click()
+        page.get_by_text('Qwen/Qwen2.5-0.5B-Instruct @ 7ae557604adf').wait_for()
+        click('Training')
+        with page.expect_download() as qwen_download:
+            click('Download Kaggle notebook ↓')
+        qwen_nb=json.loads(qwen_download.value.path().read_text())
+        assert 'qwen2.5-0.5b' in ''.join(qwen_nb['cells'][0]['source'])
+        click('Models')
+        page.get_by_role('button',name='Tiny GPT-2').click()
+        click('Training')
+        assert page.get_by_role('button',name='Download Kaggle notebook ↓').is_disabled()
+        method.select_option('lora')
+        click('Models')
+        click('Prepare dataset →')
+        csv='question,answer\n'+''.join(f'{i},yes\n' for i in range(12))+'0,yes'
+        page.locator('input[accept=".csv,.jsonl"]').set_input_files(
+            dict(name='sample.csv',mimeType='text/csv',buffer=csv.encode()))
+        click('Apply mapping')
+        page.get_by_text('1 duplicates removed').wait_for()
+        click('test · 1')
+        click('Configure training →')
+        with page.expect_download() as download:
+            click('Download Kaggle notebook ↓')
+        notebook=json.loads(download.value.path().read_text())
+        assert 'demo · 12 examples' in ''.join(notebook['cells'][0]['source'])
+        click('RL')
+        page.get_by_label('Reference',exact=True).fill('3')
+        page.get_by_label('Candidate',exact=True).fill('3.0')
+        page.get_by_text('1.000',exact=True).wait_for()
+        page.get_by_label('Template',exact=True).select_option('json-v1')
+        page.get_by_text('0.167',exact=True).wait_for()
+        page.get_by_role('button',name='Use GRPO').click()
+        page.get_by_text('Reference 1:',exact=False).wait_for()
+        page.get_by_role('button',name='Load counting preset').click()
+        with page.expect_download() as rl_download:
+            click('Download Kaggle notebook ↓')
+        rl_nb=json.loads(rl_download.value.path().read_text())
+        assert 'GRPO' in ''.join(rl_nb['cells'][0]['source'])
+        click('Results')
+        page.locator('input[accept=".json"]').set_input_files('docs/results.json')
+        page.get_by_text('100.0%',exact=True).wait_for()
+        page.locator('input[accept=".json"]').set_input_files('docs/qlora-results.json')
+        page.get_by_text('Peak allocated',exact=False).wait_for()
+        page.get_by_text('QLORA · SFT',exact=True).wait_for()
+        page.reload()
+        click('Results')
+        page.get_by_text('QLORA · SFT',exact=True).wait_for()
+        page.get_by_label('Compare with',exact=True).select_option(index=1)
+        page.get_by_text('Run comparison',exact=True).wait_for()
+        page.get_by_text('Matching splits cannot be verified.',exact=False).wait_for()
+        click('Models')
+        page.get_by_label('Hub search').fill('distilbert/distilgpt2')
+        click('Inspect exact repository')
+        page.get_by_role('button',name='Use pinned revision').wait_for(timeout=25000)
+        click('Use pinned revision →')
+        page.get_by_role('combobox',name='Objective').select_option('sft')
+        with page.expect_download() as hub_download:
+            click('Download Kaggle notebook ↓')
+        exported=json.loads(hub_download.value.path().read_text())
+        assert 'hf:distilbert/distilgpt2@' in ''.join(exported['cells'][0]['source'])
+        page.set_viewport_size(dict(width=390,height=844))
+        for tab in ['Models','Datasets','RL','Training','Results']:
+            click(tab)
+            assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),tab
+        click('Models')
+        page.get_by_role('button',name='Tiny GPT-2').click()
+        click('Training')
+        click('This computer')
+        page.get_by_text('Detected · CPU',exact=True).wait_for(timeout=60000)
+        assert page.locator('option[value="mps"]').is_disabled()
+        assert page.locator('option[value="cuda"]').is_disabled()
+        page.get_by_label('Compute',exact=True).select_option('cpu')
+        page.get_by_label('Training steps').fill('2')
+        assert page.get_by_label('Offline',exact=False).is_checked()
+        click('Start local training')
+        page.get_by_text('Training loss',exact=True).first.wait_for(timeout=120000)
+        page.get_by_text('LORA · SFT',exact=True).wait_for(timeout=120000)
+        page.get_by_text('3 saved runs',exact=False).wait_for(timeout=20000)
+        page.get_by_text('DEVICE · CPU',exact=True).wait_for()
+        print('OFFLINE CPU JOB PASS')
+        page.get_by_text('Resume from checkpoint',exact=True).click()
+        page.get_by_label('Target total steps').fill('4')
+        click('Resume locally')
+        page.get_by_text('Continued from',exact=False).wait_for(timeout=120000)
+        page.get_by_text('4 saved runs',exact=False).wait_for(timeout=20000)
+        print('LOCAL CONTINUATION PASS')
+        click('Playground')
+        page.get_by_label('Prompt 1',exact=True).fill('7 is even?')
+        page.get_by_label('Reference 1',exact=True).fill('no')
+        page.get_by_label('Maximum new tokens').fill('8')
+        click('Compare locally')
+        page.get_by_text('Exact match',exact=True).wait_for(timeout=120000)
+        with page.expect_download() as answer:
+            click('Save session JSON')
+        session=json.loads(answer.value.path().read_text())
+        result=session['result']
+        job=result['columns'][1]['id']
+        assert result['tokens']==8 and result['items'][0]['text']=='7 is even?'
+        assert all(0<o['tokens']<=8 for o in result['items'][0]['outputs'].values())
+        assert result['summary']['base']['scored']==1
+        click('Adapters')
+        with page.expect_download() as weights:
+            page.get_by_role('button',name='Download ZIP').first.click()
+        import zipfile
+        with zipfile.ZipFile(weights.value.path()) as archive:
+            assert 'adapter/adapter_model.safetensors' in archive.namelist()
+            assert 'job.json' not in archive.namelist()
+            assert json.loads(archive.read('manifest.json'))['job']==job
+        page.get_by_role('button',name='Verify files').first.click()
+        page.get_by_text('All recorded file hashes match',exact=False).wait_for()
+        click('Sessions')
+        page.get_by_role('button',name='Open').first.wait_for()
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        print('PLAYGROUND PASS')
+        browser.close()
+        print('STUDIO BROWSER PASS')
+finally:
+    server.terminate()
+    server.wait()
