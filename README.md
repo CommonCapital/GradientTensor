@@ -89,6 +89,15 @@ Tests use a tiny random Qwen2 model with the same traits: BF16 weights, a chat t
 
 [Measured LoRA run](docs/qwen-lora-results.json) on a Kaggle Tesla T4: synthetic sentiment fixture, 40 updates, rank 8, learning rate 0.0002, 39 s, 2058 MiB peak through training. Exact-match accuracy on 10 held-out prompts went from 0% to 100%, and the exported adapter reloaded correctly. The base model usually named the right sentiment already but in a full sentence, so this shows it learned the one-word answer format, not a new skill.
 
+Measured GRPO runs on the synthetic counting fixture (32 training prompts, 60 updates, group 8, 8 tokens, rank 8, learning rate 0.0001):
+
+| Hardware | Mean reward, updates 1–10 | Mean reward, updates 51–60 | Held-out exact match | Seconds | Peak training MiB |
+|---|---:|---:|---:|---:|---:|
+| [Tesla T4](docs/qwen-grpo-results.json) | 0.04 | 1.00 | 0/4 → 4/4 | 92 | 5695 |
+| [Kaggle CPU](docs/qwen-grpo-cpu-results.json) | 0.00 | 0.98 | 0/4 → 4/4 | 579 | — |
+
+The base model tended to repeat the sequence; the trained model answers with only the next number. The held-out set has four prompts from the same template, so this shows that the GRPO loop learns, not general arithmetic ability. The planning estimate for this run is 12813 MiB, well above the measured peak, because it assumes full 512-token sequences.
+
 ## SmolLM2 and memory planning
 
 Choose **Models → SmolLM2-135M**, then **Training → Supervised fine-tuning → Parameter update**. LoRA uses a frozen FP32 base. QLoRA requires CUDA and uses bitsandbytes NF4 with double quantization, FP16 computation and FP32 embeddings and norms. Both train query and value projections. The pinned base is HuggingFaceTB/SmolLM2-135M at 93efa2f097d58c2a74874c7e644dbc9b0cee75a2. The studio caps sequences at 512 tokens. GRPO is available for DistilGPT2 and Qwen2.5 with LoRA. Use the quant extra on standalone GPU workers. Generated notebooks install dependencies themselves.
