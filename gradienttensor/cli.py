@@ -1,7 +1,7 @@
 import argparse
 import csv
 from .devices import Device
-from . import card, evaluation, play_service, checkpoints, datasets, hub, history, execution
+from . import card, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
 from .memory import estimate
 from .rewards import Preview, score
 from .core import counting
@@ -165,6 +165,28 @@ def application(token):
             return datasets.inspect(upload)
         except (ValueError, csv.Error) as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post('/api/datasets/distinct')
+    def distinct(upload: checks.Rows):
+        rows,_=checked(checks.distinct,checked(lambda:Spec(rows=upload.rows)).rows)
+        if len(rows)<10:
+            raise HTTPException(422,f'Only {len(rows)} prompts would remain. Training needs at least ten.')
+        return dict(rows=rows,removed=len(upload.rows)-len(rows))
+
+    @app.post('/api/checks')
+    def check(request: checks.Check):
+        return checked(checks.run,request)
+
+    @app.post('/api/tokenizer')
+    def tokenizer(request: checks.Tokenizer):
+        try:
+            checks.fetch(request.model)
+        except ImportError as exc:
+            raise HTTPException(422,'Install the tokenizers package on the studio host first.') from exc
+        except ValueError as exc:
+            raise HTTPException(422,str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(502,'Tokenizer download failed. Check connectivity.') from exc
 
     @app.post('/api/memory')
     def memory(spec: Spec):

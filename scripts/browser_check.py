@@ -49,6 +49,8 @@ try:
             dict(name='sample.csv',mimeType='text/csv',buffer=csv.encode()))
         click('Apply mapping')
         page.get_by_text('1 duplicates removed').wait_for()
+        page.get_by_text('No near-duplicates found').wait_for()
+        page.get_by_text('limit 128 for Tiny GPT-2',exact=False).wait_for()
         click('test · 1')
         click('Configure training →')
         with page.expect_download() as download:

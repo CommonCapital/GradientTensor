@@ -21,6 +21,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def split_indices(count):
+    """Fixed split by position. Checkpoints depend on it: changing it breaks resume of existing runs."""
+    order = list(range(count))
+    random.Random(42).shuffle(order)
+    n = count // 10
+    return dict(test=order[:n], validation=order[n:2*n], train=order[2*n:])
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, str_strip_whitespace=True)
 
@@ -76,10 +84,7 @@ class Spec(Strict):
         return list(pairs.values())
 
     def split(self):
-        rows = self.rows.copy()
-        random.Random(42).shuffle(rows)
-        n = len(rows) // 10
-        return dict(test=rows[:n], validation=rows[n:2*n], train=rows[2*n:])
+        return {k:[self.rows[i] for i in v] for k,v in split_indices(len(self.rows)).items()}
 
 
 def fixture():

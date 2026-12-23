@@ -46,6 +46,24 @@ class Point(BaseModel):
     accuracy: float = Field(ge=0,le=1)
 
 
+class HeldOut(BaseModel):
+    model_config = ConfigDict(strict=True)
+    validation: int = Field(ge=0)
+    test: int = Field(ge=0)
+
+
+class DataChecks(BaseModel):
+    model_config = ConfigDict(strict=True,allow_inf_nan=False)
+    similar: int = Field(ge=0)
+    leaks: HeldOut
+    partial: bool
+    longest: int = Field(ge=1)
+    median: float = Field(ge=1)
+    limit: int = Field(ge=1)
+    budget: int = Field(ge=1)
+    unreachable: HeldOut
+
+
 class Report(BaseModel):
     model_config = ConfigDict(strict=True,allow_inf_nan=False,extra='allow')
     job: str = Field(pattern='^[0-9a-f]{32}$')
@@ -63,6 +81,7 @@ class Report(BaseModel):
     test_before: Metrics
     test_after: Metrics
     comparison: dict[Literal['validation','test'],Comparison] | None=None
+    data: DataChecks | None=None
     progress: list[Point] = Field(default=[],max_length=100)
 
 

@@ -28,12 +28,12 @@ Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows i
 ## Configure a run in the studio
 
 If you only train on Kaggle, the studio itself needs just the lightweight server dependencies. From the repository root, install them in a virtual environment with
-`python -m pip install fastapi uvicorn 'pydantic>=2.9,<3'`.
+`python -m pip install fastapi uvicorn tokenizers 'pydantic>=2.9,<3'`. The studio uses `tokenizers` only to count tokens.
 Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the Kaggle studio build into apps/web/dist. Run `python -m gradienttensor.cli serve` and open the printed localhost link. Training dependencies are only needed on the compute host.
 
 1. In **Models**, choose Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 or the random tiny GPT-2 fixture. The built-in dataset contains 100 short synthetic sentiment classification examples. In **Datasets**, select the parity sample or upload a UTF-8 CSV with a header or JSONL with one object per line, e.g. `{"prompt":"Review: An excellent concert.\nSentiment:","completion":"positive"}`. Select prompt and completion columns, then click **Apply mapping**. Check the active dataset name and preview each split before continuing. The prior dataset remains active until mapping succeeds. Files may contain up to 5,000 records and 6 MB, with at least 10 distinct prompts. Exact duplicates collapse and conflicting answers fail. The trainer inserts a newline before the completion and appends EOS; Qwen uses its chat format instead. The whole sequence must fit 512 tokens (128 for the tiny fixture).
 2. In **Training**, set the objective, update method, rank, learning rate, steps and seed. Choose **This computer** or **Kaggle** under Training destination. Both use the same job specification and split. No automatic fallback between destinations occurs.
-3. Open **Results** to monitor runs and compare completed reports. Matching ignores surrounding whitespace. Similar synthetic prompts may occur across splits, so scores measure performance on this template only.
+3. Open **Results** to monitor runs and compare completed reports. Matching ignores surrounding whitespace. The sample datasets repeat one template, so scores measure performance on that template only.
 
 ### Reading the results
 
@@ -41,6 +41,16 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 - **Read this first** lists warnings: few test examples, answers that got worse, overlapping ranges, one answer given to every prompt, and validation loss that rose after an earlier low.
 - **Validation during training** scores up to 50 validation examples at the start, every 25 steps and at the end. These greedy checks use no random numbers, so they do not change training or exact resume. They add time, mostly for long runs.
 - **Model card**: every export includes a README.md with the base model and its licence, settings, results with ranges, warnings and limits. It contains no training examples or generated text. You can also download it from Results, including for older reports. Add the data's source and licence, and one for your adapter, before sharing.
+
+### Data checks
+
+**Datasets** checks the active dataset before you train. The counts are also saved with each new run and appear as warnings in Results and in the model card.
+
+- **Similar prompts** finds prompts that differ only slightly, using word overlap that ignores wording shared by most prompts. It reports held-out prompts that closely match a training prompt, and similar prompts with different answers. **Keep one of each** keeps the first of each group and creates a new split.
+- **Token lengths** uses the selected model's own tokenizer. Tiny GPT-2 needs no file. Other models use a tokenizer already on this computer, or download only that file when you click the button. Training cannot start from the studio while an example is known to exceed the limit.
+- **Long answers**: scoring generates 12 tokens for supervised runs, or the rollout limit for GRPO. The check counts answers longer than that, because they can never match exactly.
+
+Limits: paraphrases that use different words are not found. Prompts with different numbers or operators count as different questions, so "order 12" and "order 13" are not matched. Very repetitive large datasets may be searched only partly, and the studio says so. The checks do not compare your data with public benchmarks.
 
 ### This computer
 

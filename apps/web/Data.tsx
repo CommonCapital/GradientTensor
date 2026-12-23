@@ -2,7 +2,7 @@ import {useState} from 'react'
 import {api,type Pair} from './client'
 
 type Upload={text:string,format:string,columns:string[],count:number}
-export type Dataset={name:string,rows:Pair[],duplicates:number}
+export type Dataset={name:string,rows:Pair[],duplicates:number,similar?:number}
 export type Manifest={id:string,counts:Record<string,number>,preview:Record<string,Pair[]>,longest:number}
 
 export function Data({apply,samples}:{apply:(d:Dataset)=>void,samples:Dataset[]}){
@@ -49,11 +49,11 @@ export function Data({apply,samples}:{apply:(d:Dataset)=>void,samples:Dataset[]}
 export function Preview({data,manifest}:{data:Dataset,manifest:Manifest}){
   const [split,choose]=useState('train')
   return <section><small>ACTIVE DATASET</small><h2>{data.name}</h2>
-    <p>{data.duplicates} duplicates removed · Longest example {manifest.longest} characters</p>
+    <p>{data.duplicates} duplicates removed{data.similar?` · ${data.similar} near-duplicates removed`:''} · Longest example {manifest.longest} characters</p>
     <nav>{['train','validation','test'].map(k=><button key={k} aria-pressed={split===k} onClick={()=>choose(k)}>{k} · {manifest.counts[k]}</button>)}</nav>
     <table><thead><tr><th>Prompt</th><th>Completion</th></tr></thead>
     <tbody>{manifest.preview[split].map(r=><tr key={r.prompt}><td>{r.prompt}</td><td>{r.completion}</td></tr>)}</tbody></table>
-    <p>First five examples at most. Token limits are checked on the training worker.</p>
+    <p>First five examples at most.</p>
     <small>SHA-256 · {manifest.id.slice(0,16)}</small>
   </section>
 }

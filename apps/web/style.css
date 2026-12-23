@@ -20,6 +20,8 @@ nav button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #19346418;co
 .model span{float:right;color:#344fcd;font-weight:500}
 .model[aria-pressed=true]{background:#eef2ff;border-color:#6886f4}
 button:hover:not(:disabled){filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}
+.axis+p{margin-top:0}details+button{margin-top:14px}
+.axis{display:flex;justify-content:space-between;margin:2px 0 10px;font-size:12px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:#f3f6fc;padding:18px 6px;border-radius:10px;text-align:center;text-transform:capitalize;color:#59657c}
 .stats strong{display:block;color:#17213b;font-size:26px;font-weight:550}
 p{line-height:1.55}h1,h2{margin-top:8px}td,h2{overflow-wrap:anywhere;white-space:pre-wrap}table{table-layout:fixed}

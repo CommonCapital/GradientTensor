@@ -11,6 +11,7 @@ First alpha. Interfaces and file formats can still change.
 - Playground that compares up to three adapters with their base, plus an adapter library with export, verification and import.
 - Checkpoint resume for SFT and GRPO, and recovery of crashed Kaggle runs.
 - Model card in every adapter export, uncertainty ranges, result warnings and validation checks during training.
+- Dataset checks for near-duplicates, held-out examples that match training prompts, token lengths and answers too long to score.
 - Apache-2.0 licence, pinned dependency versions and automated tests.
 
 ### Fixed

@@ -1,7 +1,7 @@
 import json
 import os
 import platform
-from . import devices, checkpoints, evaluation, card
+from . import devices, checkpoints, checks, evaluation, card
 import time
 from importlib.metadata import version
 
@@ -97,10 +97,12 @@ def train(db, job):
     splits = spec.split()
     (folder/'splits.json').write_text(json.dumps(
         {k:[r.model_dump() for r in rows] for k,rows in splits.items()}))
-    data = {k:[encode(tok,r,min(base.config.max_position_embeddings,512),spec.model,spec.objective) for r in rows]
+    limit = min(base.config.max_position_embeddings,512)
+    data = {k:[encode(tok,r,limit,spec.model,spec.objective) for r in rows]
             for k,rows in splits.items()}
     if spec.reward and any(n+spec.reward.tokens>512 for rows in data.values() for _,_,n in rows):
         raise ValueError('Prompt plus rollout exceeds 512 tokens')
+    checked = checks.recorded(spec.rows,data,limit,spec.reward.tokens if spec.reward else None)
     gpt2 = base.config.model_type=='gpt2'
     model = get_peft_model(base,LoraConfig(task_type='CAUSAL_LM',r=spec.rank,
         lora_alpha=2*spec.rank,target_modules=['c_attn'] if gpt2 else ['q_proj','v_proj'],
@@ -122,7 +124,7 @@ def train(db, job):
             losses.append(net(tensor(ids),labels=tensor(labels)).loss.item())
             output = net.generate(tensor(ids[:n]),attention_mask=tensor([1]*n),
                 pad_token_id=tok.eos_token_id,eos_token_id=tok.eos_token_id,
-                max_new_tokens=min(spec.reward.tokens if spec.reward else 12,base.config.max_position_embeddings-n),do_sample=False)
+                max_new_tokens=min(spec.reward.tokens if spec.reward else checks.ANSWER_TOKENS,base.config.max_position_embeddings-n),do_sample=False)
             predictions.append(tok.decode(output[0,n:],skip_special_tokens=True))
         matches = sum(p.strip()==row.completion for p,row in zip(predictions,splits[split]))
         return dict(loss=sum(losses)/len(losses),predictions=predictions,correct=matches,
@@ -211,7 +213,7 @@ def train(db, job):
     if evaluate(restored)['predictions'] != after['predictions']:
         raise RuntimeError('Export reload mismatch')
     sample_memory()
-    report = dict(comparison=comparison,progress=progress,counts={k:len(v) for k,v in splits.items()},
+    report = dict(data=checked,comparison=comparison,progress=progress,counts={k:len(v) for k,v in splits.items()},
         parent_job=parent.name if parent else None,resumed_from=resumed,
         checkpoint_steps=checkpoints.checkpoints(folder),
         mps_sampled_bytes=max(mps_samples,default=None),split_hash=digest((folder/'splits.json').read_bytes()),

@@ -58,6 +58,12 @@ def warnings(report,test):
         notes.append(f'The base model answered {examples(len(test["regressed"]))} correctly that the trained model now gets wrong.')
     if test['collapsed']:
         notes.append('The trained model gave the same answer to every test prompt.')
+    data=report.get('data')
+    if data and data['leaks']['test']:
+        notes.append(f'{data["leaks"]["test"]} of {examples(n)} closely match a training prompt, so the score may be too high.')
+    if data and data['unreachable']['test']:
+        notes.append(f'{data["unreachable"]["test"]} of {examples(n)} have an answer longer than the {data["budget"]} tokens '
+                     'generated for scoring, so they cannot match.')
     if n<30:
         notes.append(f'Only {examples(n)}. Treat the score as a rough check.')
     if after['correct']!=before['correct'] and after['low']<=before['high'] and before['low']<=after['high']:

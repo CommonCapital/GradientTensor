@@ -6,6 +6,7 @@ import {createRoot} from 'react-dom/client'
 import {useEffect,useState} from 'react'
 import {api,download,modelName as label,QWEN,type Spec} from './client'
 import {Data,Preview,type Dataset,type Manifest} from './Data'
+import {Checks,Alerts,overLimit,useChecks} from './Checks'
 import {Runs} from './Runs'
 import {Results} from './Results'
 
@@ -36,6 +37,7 @@ function Studio(){
     api<Manifest>('manifest',{rows:data.rows}).then(m=>{if(current)preview(m)}).catch(e=>{if(current)warn(e.message)})
     return ()=>{current=false}
   },[data])
+  const checks=useChecks(spec&&data?{...spec,rows:data.rows}:undefined)
   function navigate(next:string){go(next);warn('')}
   if(!setup||!spec||!data)return <main>{error||'Connecting to GradientTensor…'}</main>
   const rl=spec.objective==='grpo'
@@ -66,6 +68,7 @@ function Studio(){
     <div hidden={tab!=='Datasets'}><article>
       <Data apply={apply} samples={[{name:'Sentiment',rows:setup.spec.rows,duplicates:0},{name:'Parity',rows:setup.demo.rows,duplicates:0}]}/>
       <div className="right">{manifest&&<Preview data={data} manifest={manifest}/>}
+      <Checks data={data} model={job.model} state={checks} apply={apply}/>
       <button disabled={!manifest} onClick={()=>navigate('Training')}>Configure training →</button></div>
     </article></div>
     {reward&&tab==='RL'&&<Rewards config={reward} change={configure} reference={data.rows[0].completion}
@@ -103,7 +106,8 @@ function Studio(){
       <div className="right"><section><small>RUN PLAN</small><h2>Training destination</h2>
       {manifest&&<div className="stats">{['train','validation','test'].map(k=><div key={k}><strong>{manifest.counts[k]}</strong>{k}</div>)}</div>}
       <p>{rl?'One prompt group per update':'One example per update'} · {manifest&&Number.isFinite(job.steps)?(job.steps/manifest.counts.train).toFixed(2):'—'} passes over training data</p>
-      <Execution job={job} portable={portable} valid={compatible&&!!manifest} busy={busy} started={()=>navigate('Results')}/>
+      <Alerts report={checks.report}/>
+      <Execution job={job} portable={portable} valid={compatible&&!!manifest&&!overLimit(checks.report)} busy={busy} started={()=>navigate('Results')}/>
       <button className="secondary" onClick={()=>navigate('Results')}>Review results →</button></section></div>
     </article></div>
     <div hidden={tab!=='Results'}><article>{tab==='Results'&&<><Results key={version}/><div className="right"><CloudRuns finished={finished}/><Runs finished={finished}/></div></>}</article></div>

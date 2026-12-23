@@ -12,6 +12,17 @@ def fingerprint(path):
     return {p.name: digest(p.read_bytes()) for p in sorted(path.iterdir()) if p.is_file()}
 
 
+QWEN_REPO = 'Qwen/Qwen2.5-0.5B-Instruct'
+QWEN_REVISION = '7ae557604adf67be50417f59c2c2f167def9a775'
+PINS = {'distilgpt2':('distilbert/distilgpt2','2290a62682d06624634c1f46a6ad5be0f47f38aa'),
+        'smollm2':('HuggingFaceTB/SmolLM2-135M','93efa2f097d58c2a74874c7e644dbc9b0cee75a2'),
+        QWEN:(QWEN_REPO,QWEN_REVISION)}
+# What the pinned chat template puts around one user message. The studio counts tokens with it because it
+# may run without transformers; training always applies the template itself.
+QWEN_CHAT = ('<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n'
+             '<|im_start|>user\n','<|im_end|>\n<|im_start|>assistant\n')
+
+
 SPECIAL=('bos_token','eos_token','unk_token','pad_token')
 # GPT-2 has no segment embeddings: token_type_ids are looked up in the word embedding table and added
 # to every position. The generic tokenizer class returns them by default, GPT2TokenizerFast does not.
@@ -83,8 +94,7 @@ def demo():
 def pretrained(folder):
     from huggingface_hub import snapshot_download
     from transformers import GPT2LMHeadModel, GPT2TokenizerFast
-    repo = 'distilbert/distilgpt2'
-    revision = '2290a62682d06624634c1f46a6ad5be0f47f38aa'
+    repo,revision = PINS['distilgpt2']
     path = snapshot_download(repo,revision=revision,allow_patterns=[
         'config.json','model.safetensors','tokenizer.json','vocab.json','merges.txt'])
     (folder/'source.json').write_text(json.dumps(dict(repo=repo,revision=revision)))
@@ -97,8 +107,7 @@ def smollm(folder, quantized, reload=False):
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
     from peft import prepare_model_for_kbit_training
 
-    repo = 'HuggingFaceTB/SmolLM2-135M'
-    revision = '93efa2f097d58c2a74874c7e644dbc9b0cee75a2'
+    repo,revision = PINS['smollm2']
     path = folder/'base' if reload else repo
     source = dict(local_files_only=True) if reload else dict(revision=revision)
     options = {}
@@ -122,8 +131,6 @@ def smollm(folder, quantized, reload=False):
     return base,tok
 
 
-QWEN_REPO = 'Qwen/Qwen2.5-0.5B-Instruct'
-QWEN_REVISION = '7ae557604adf67be50417f59c2c2f167def9a775'
 QWEN_FILES = ['config.json','generation_config.json','model.safetensors','tokenizer.json',
               'tokenizer_config.json','vocab.json','merges.txt','LICENSE']
 
