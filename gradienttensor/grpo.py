@@ -1,4 +1,4 @@
-"""One fresh rollout group per update, using TRL's group-relative loss.
+"""Fresh rollout groups for every update (one unless gradients are accumulated), using TRL's group-relative loss.
 
 Checkpoints use TRL's own format (adapter, optimizer, scheduler, RNG and trainer state) and are sealed
 with a GradientTensor manifest once TRL has finished writing them. Resume goes through TRL's
@@ -26,13 +26,24 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None)
     tok.padding_side='left'
     dataset=Dataset.from_list([dict(prompt=render(tok,spec.model,'grpo',r.prompt),reference=r.completion) for r in rows])
 
+    groups=[]
+
     def verifier(completions,reference,**kwargs):
         parts=[score(cfg,r,c) for r,c in zip(reference,completions,strict=True)]
         rewards=[x['total'] for x in parts]
-        event(db,job,reward=sum(rewards)/len(rewards),flat=max(rewards)==min(rewards),
+        groups.append(dict(reward=sum(rewards)/len(rewards),flat=max(rewards)==min(rewards),
               invalid=sum(not x['format'] for x in parts),rollouts=len(parts),
-              correctness=sum(x['correctness'] for x in parts)/len(parts))
+              correctness=sum(x['correctness'] for x in parts)/len(parts)))
         return rewards
+
+    def record():
+        """One event per update however many groups it used: a report holds at most 3,000 events."""
+        n=len(groups)
+        if n:
+            event(db,job,reward=sum(g['reward'] for g in groups)/n,flat=all(g['flat'] for g in groups),
+                  invalid=sum(g['invalid'] for g in groups),rollouts=sum(g['rollouts'] for g in groups),
+                  correctness=sum(g['correctness'] for g in groups)/n)
+            groups.clear()
 
     class Monitor(TrainerCallback):
         def on_train_begin(self,args,state,control,**kwargs):
@@ -48,6 +59,7 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None)
                       if k!='step' and isinstance(v,(float,int)) and math.isfinite(v)})
 
         def on_step_end(self,args,state,control,**kwargs):
+            record()
             if db.execute('SELECT status FROM jobs WHERE id=?',(job,)).fetchone()[0]=='cancelling':
                 control.should_training_stop=True
                 control.should_save=True
@@ -62,9 +74,11 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None)
             checkpoints.seal(path,state.global_step,signature,job)
             event(db,job,checkpoint=state.global_step)
 
+    # steps_per_generation=1 generates and scores one prompt group at a time. By default TRL generates every
+    # accumulated group in one batch, which needs more memory, mixes the groups and drops leftover prompts.
     args=GRPOConfig(output_dir=str(folder/'grpo'),max_steps=spec.steps,
         per_device_train_batch_size=cfg.group,num_generations=cfg.group,
-        gradient_accumulation_steps=1,max_prompt_length=512-cfg.tokens,
+        gradient_accumulation_steps=spec.accumulation,steps_per_generation=1,max_prompt_length=512-cfg.tokens,
         max_completion_length=cfg.tokens,temperature=cfg.temperature,top_k=0,
         learning_rate=spec.lr,lr_scheduler_type='constant',weight_decay=0.,
         loss_type='grpo',scale_rewards='group',beta=0.,epsilon=.2,num_iterations=1,

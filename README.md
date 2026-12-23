@@ -32,7 +32,7 @@ If you only train on Kaggle, the studio itself needs just the lightweight server
 Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the Kaggle studio build into apps/web/dist. Run `python -m gradienttensor.cli serve` and open the printed localhost link. Training dependencies are only needed on the compute host.
 
 1. In **Models**, choose Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 or the random tiny GPT-2 fixture. The built-in dataset contains 100 short synthetic sentiment classification examples. In **Datasets**, select the parity sample or upload a UTF-8 CSV with a header or JSONL with one object per line, e.g. `{"prompt":"Review: An excellent concert.\nSentiment:","completion":"positive"}`. Select prompt and completion columns, then click **Apply mapping**. Check the active dataset name and preview each split before continuing. The prior dataset remains active until mapping succeeds. Files may contain up to 5,000 records and 6 MB, with at least 10 distinct prompts. Exact duplicates collapse and conflicting answers fail. The trainer inserts a newline before the completion and appends EOS; Qwen uses its chat format instead. The whole sequence must fit 512 tokens (128 for the tiny fixture).
-2. In **Training**, set the objective, update method, rank, learning rate, steps and seed. Choose **This computer** or **Kaggle** under Training destination. Both use the same job specification and split. No automatic fallback between destinations occurs.
+2. In **Training**, set the objective, update method, rank, learning rate, steps and seed. LoRA alpha, dropout, adapted layers and examples per update are under **LoRA details**; see [Training settings](#training-settings). Choose **This computer** or **Kaggle** under Training destination. Both use the same job specification and split. No automatic fallback between destinations occurs.
 3. Open **Results** to monitor runs and compare completed reports. Matching ignores surrounding whitespace. The sample datasets repeat one template, so scores measure performance on that template only.
 
 ### Reading the results
@@ -51,6 +51,19 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 - **Long answers**: for supervised runs, scoring generates enough tokens for the longest validation or test answer plus one, with a minimum of 12 and a maximum of 64. GRPO runs use their rollout limit. The check counts scored answers longer than the limit, because they can never match exactly. Long answers make scoring slower. Reports made before this change always used 12 tokens, so their exact match is too low if answers were longer; Results points out differing limits when you compare runs.
 
 Limits: paraphrases that use different words are not found. Prompts with different numbers or operators count as different questions, so "order 12" and "order 13" are not matched. Very repetitive large datasets may be searched only partly, and the studio says so. The checks do not compare your data with public benchmarks.
+
+### Training settings
+
+| Setting | Default | Range | Effect |
+|---|---|---|---|
+| LoRA alpha | Twice the rank | 1–256 | Scales the adapter by alpha ÷ rank. |
+| LoRA dropout | 0 | 0–0.5 | Randomly drops adapter inputs during training to reduce overfitting. Scoring never uses it. |
+| Layers to adapt | Query and value (GPT-2: its combined query, key and value layer) | One or more attention or MLP layers | More layers give the adapter more capacity and use more memory. |
+| Examples per update | 1 | 1–16 | Averages gradients before each update. Each update takes proportionally longer; memory stays about the same. For GRPO this counts prompt groups. |
+
+Steps always count updates, so 100 steps with 4 examples per update reads 400 examples. SFT cycles through the training examples without a break. GRPO finishes each pass over the prompts with a smaller update if they do not divide evenly.
+
+Layer names are checked against the selected model before a job starts. A resumed run keeps the settings of its original. Checkpoints made before these settings existed resume as before, because unused settings are left out of the saved configuration and its hash.
 
 ### This computer
 
@@ -73,7 +86,7 @@ Install the Kaggle CLI on the studio host with `pipx install kaggle` and run `ka
 
 **Results** polls remote status approximately every 20 seconds while open and imports results.json after verifying its configuration hash. Reopen Results after a restart to continue syncing. Use the notebook link for logs, remote cancellation and gradienttensor-run.zip. Large weights stay on Kaggle until downloaded. For manual transfer, **Download Kaggle notebook** saves the notebook without submitting it. Import it privately on Kaggle, enable Internet, choose CPU or GPU, run all cells and import results.json. Local model folders are excluded from automatic uploads.
 
-The SFT trainer uses a fixed shuffled split (10% validation, 10% test rounded down, remainder train). It masks prompt tokens and uses one example per update, cycling in split order. It checks that adapter tensors changed, frozen weights stayed fixed, and validation logits and greedy generations survive reload. The test split is scored before and after training. Use fresh independent examples when tuning from these results.
+The SFT trainer uses a fixed shuffled split (10% validation, 10% test rounded down, remainder train). It masks prompt tokens and uses one example per update unless gradients are accumulated, cycling in split order. It checks that adapter tensors changed, frozen weights stayed fixed, and validation logits and greedy generations survive reload. The test split is scored before and after training. Use fresh independent examples when tuning from these results.
 
 ## Development
 

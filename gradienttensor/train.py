@@ -104,8 +104,9 @@ def train(db, job):
         raise ValueError('Prompt plus rollout exceeds 512 tokens')
     checked = checks.recorded(spec.rows,data,limit,spec.reward.tokens if spec.reward else None)
     gpt2 = base.config.model_type=='gpt2'
+    lora = spec.lora()
     model = get_peft_model(base,LoraConfig(task_type='CAUSAL_LM',r=spec.rank,
-        lora_alpha=2*spec.rank,target_modules=['c_attn'] if gpt2 else ['q_proj','v_proj'],
+        lora_alpha=lora['alpha'],lora_dropout=lora['dropout'],target_modules=lora['targets'],
         fan_in_fan_out=gpt2))
     if not quant:
         model.to(device)
@@ -173,17 +174,20 @@ def train(db, job):
                 if step-1>resumed and step-1 not in checkpoints.checkpoints(folder):
                     checkpoints.save(folder,step-1,model,optimizer,signature)
                 return
-            ids, labels, _ = data['train'][(step-1)%len(data['train'])]
             optimizer.zero_grad(set_to_none=True)
-            loss = model(tensor(ids),labels=tensor(labels)).loss
-            if not torch.isfinite(loss):
-                raise ArithmeticError('Nonfinite training loss')
-            loss.backward()
-            sample_memory()
+            total = 0.
+            for i in range((step-1)*spec.accumulation,step*spec.accumulation):
+                ids, labels, _ = data['train'][i%len(data['train'])]
+                loss = model(tensor(ids),labels=tensor(labels)).loss/spec.accumulation
+                if not torch.isfinite(loss):
+                    raise ArithmeticError('Nonfinite training loss')
+                loss.backward()
+                total += loss.item()
+                sample_memory()
             torch.nn.utils.clip_grad_norm_(model.parameters(),1.,error_if_nonfinite=True)
             optimizer.step()
             sample_memory()
-            event(db,job,step=step,loss=loss.item())
+            event(db,job,step=step,loss=total)
             if step%25==0 or step==spec.steps:
                 checkpoints.save(folder,step,model,optimizer,signature)
             if step%evaluation.PROGRESS_EVERY==0 and step<spec.steps:
@@ -218,7 +222,7 @@ def train(db, job):
         parent_job=parent.name if parent else None,resumed_from=resumed,
         checkpoint_steps=checkpoints.checkpoints(folder),
         mps_sampled_bytes=max(mps_samples,default=None),split_hash=digest((folder/'splits.json').read_bytes()),
-        settings=spec.model_dump(exclude={'rows','reward'}),method=spec.method,memory=estimate(spec),train_peak_bytes=train_peak,
+        settings=dict(spec.model_dump(exclude={'rows','reward'}),**lora),method=spec.method,memory=estimate(spec),train_peak_bytes=train_peak,
         reserved_bytes=torch.cuda.max_memory_reserved() if device=='cuda' else None,
         quantization=dict(format='NF4',double_quant=True,compute='float16',
                           bitsandbytes=version('bitsandbytes')) if quant else None,

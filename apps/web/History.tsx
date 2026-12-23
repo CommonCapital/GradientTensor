@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {api} from './client'
+import {api,QWEN} from './client'
 import {mib} from './Memory'
 import type {Result} from './Results'
 
@@ -37,6 +37,9 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
   const a=result?.report,b=other?.report
   // Supervised reports from before the limit was recorded always used 12 tokens.
   const scoring=(r:Result['report'])=>r.data?.budget??(r.objective==='grpo'?undefined:12)
+  // Reports from before these settings existed used twice the rank, no dropout and one example per update.
+  const lora=(r:Result['report'])=>{const s=r.settings;return s?.rank?`${s.rank} / ${s.alpha??2*s.rank} / ${s.dropout??0}`:'—'}
+  const layers=(r:Result['report'])=>!r.settings?'—':(r.settings.targets??(['smollm2',QWEN].includes(r.model)?['q_proj','v_proj']:['c_attn'])).join(', ')
   return <section><h2>Experiment history</h2>
     <p>{items.length} saved runs · saved in local SQLite, including generated text.</p>
     {error&&<p role="alert">{error}</p>}
@@ -54,6 +57,8 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
         ['Peak GPU',a.peak_bytes?mib(a.peak_bytes):'—',b.peak_bytes?mib(b.peak_bytes):'—'],
         ['Validation loss',a.after.loss.toFixed(4),b.after.loss.toFixed(4)],
         ['Test match',...([a,b].map(r=>(r.test_after.accuracy*100).toFixed(1)+'%'))],
+        ['Rank / alpha / dropout',lora(a),lora(b)],['Adapted layers',layers(a),layers(b)],
+        ['Learning rate',...[a,b].map(r=>r.settings?.lr??'—')],['Examples or groups per update',...[a,b].map(r=>r.settings?r.settings.accumulation??1:'—')],
         ['Answer limit',...[a,b].map(r=>scoring(r)===undefined?'—':scoring(r)+' tokens')],
         ['Reload',a.reload_verified?'Passed':'Unverified',b.reload_verified?'Passed':'Unverified']
       ].map(row=><tr key={row[0]}>{row.map((x,i)=><td key={i}>{x}</td>)}</tr>)}</tbody></table>

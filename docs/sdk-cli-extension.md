@@ -124,7 +124,7 @@ Rules:
 - **Validation is shared.** The YAML loader converts to the same Pydantic models the API uses. Error messages name the YAML path (`training.update`) and the reason, as the UI does today.
 - **Versioning.** `schema_version` increments only on breaking changes. Older versions are migrated on load or rejected with a clear message.
 - **Data stays out of the job file.** The job references data by path or ID plus hash. When a job is sent to Kaggle, the transport bundles the referenced data explicitly, after consent (see §9).
-- **Mapping from today's `Spec`:** `method` → `training.update`, `objective` → `training.objective`, `lr` → `training.learning_rate`, `rank` → `training.lora.rank`, `rows` → `dataset`, `reward.group` → `reward.group_size`, `reward.tokens` → `reward.max_completion_tokens`.
+- **Mapping from today's `Spec`:** `method` → `training.update`, `objective` → `training.objective`, `lr` → `training.learning_rate`, `rank` → `training.lora.rank`, `alpha` → `training.lora.alpha`, `dropout` → `training.lora.dropout`, `targets` → `training.lora.target_modules`, `accumulation` → `training.gradient_accumulation`, `rows` → `dataset`, `reward.group` → `reward.group_size`, `reward.tokens` → `reward.max_completion_tokens`.
 
 ## 7. CLI design
 

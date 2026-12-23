@@ -45,3 +45,4 @@ p{line-height:1.55}h1,h2{margin-top:8px}td,h2{overflow-wrap:anywhere;white-space
 @media(max-width:660px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.row>*{flex:1 1 40%}}
 .sessions td button{width:auto;margin:4px 0 4px 6px;padding:8px 12px}
 @media(max-width:660px){.sessions{table-layout:auto}.sessions thead{display:none}.sessions tr{display:block;padding:12px 0;border-bottom:1px solid #dddfe8}.sessions td{display:block;border:0;text-align:left;padding:3px 0;white-space:normal}.sessions td button{margin:8px 8px 0 0}}
+fieldset{border:1px solid #dce0ea;border-radius:8px;margin:0 0 16px;padding:4px 14px;min-width:0}legend{color:#59657c;font-size:14px;padding:0 6px}

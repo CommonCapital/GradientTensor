@@ -1,7 +1,7 @@
 from typing import Literal
 from .hub import PIN
 from .rewards import Reward, parse
-from pydantic import model_validator
+from pydantic import model_serializer, model_validator
 import hashlib
 import json
 import random
@@ -15,6 +15,16 @@ BUILTIN = ('distilgpt2','smollm2',QWEN,'demo')  # Studio order; every entry can 
 QUANTIZABLE = ('smollm2',QWEN)
 # Tiny GPT-2 is accepted as a pipeline fixture for tests; the studio offers the other two.
 REINFORCE = ('distilgpt2',QWEN,'demo')
+# Layers LoRA can adapt, in model order, and the ones it adapts unless the job says otherwise.
+GPT2_LAYERS = ('c_attn','attn.c_proj','mlp.c_fc','mlp.c_proj')
+LLAMA_LAYERS = ('q_proj','k_proj','v_proj','o_proj','gate_proj','up_proj','down_proj')
+
+
+def layers(model):
+    """(available, default) LoRA target modules. Every model except SmolLM2 and Qwen2.5 is a GPT-2."""
+    if model in QUANTIZABLE:
+        return LLAMA_LAYERS,('q_proj','v_proj')
+    return GPT2_LAYERS,('c_attn',)
 
 
 def digest(data):
@@ -71,6 +81,40 @@ class Spec(Strict):
     rank: int = Field(default=4, ge=1, le=32)
     seed: int = Field(default=42, ge=0, le=2147483647)
     rows: list[Pair] = Field(min_length=10, max_length=5000)
+    # Added after the first checkpoints were written: see compact().
+    alpha: int | None = Field(default=None, ge=1, le=256)  # None means 2 * rank.
+    dropout: float = Field(default=0., ge=0, le=.5)
+    targets: list[str] | None = Field(default=None, min_length=1, max_length=7)  # None means the model's default.
+    accumulation: int = Field(default=1, ge=1, le=16)
+
+    @model_validator(mode='after')
+    def canonical(self):
+        """Equal settings get one spelling, so they also get one configuration hash."""
+        if self.targets is not None:
+            available,default=layers(self.model)
+            unknown=[t for t in self.targets if t not in available]
+            if unknown:
+                raise ValueError(f'Unknown layers for this model: {", ".join(unknown)[:200]}. Choose from {", ".join(available)}')
+            chosen=[t for t in available if t in self.targets]
+            self.targets=None if tuple(chosen)==default else chosen
+        if self.alpha==2*self.rank:
+            self.alpha=None
+        return self
+
+    @model_serializer(mode='wrap')
+    def compact(self, handler):
+        """Leave later settings out while unused. Checkpoints and Kaggle runs store a hash of this output,
+        so a job that does not use them must serialize exactly as it did before they existed."""
+        data=handler(self)
+        for name,unused in (('alpha',None),('dropout',0),('targets',None),('accumulation',1)):
+            if name in data and data[name]==unused:
+                del data[name]
+        return data
+
+    def lora(self):
+        """The added settings with defaults filled in, as training applies them."""
+        return dict(alpha=self.alpha or 2*self.rank,dropout=self.dropout,
+                    targets=self.targets or list(layers(self.model)[1]),accumulation=self.accumulation)
 
     @field_validator('rows')
     @classmethod

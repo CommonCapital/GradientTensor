@@ -48,6 +48,13 @@ def render(report):
         out.append(f'- Split fingerprint: {clean(report["split_hash"])[:16]}')
     out.append(f'- Steps: {report["steps"]}'+''.join(f', {label} {clean(settings[k])}' for k,label in
         (('lr','learning rate'),('rank','rank'),('seed','seed')) if k in settings))
+    lora=[f'{label} {clean(settings[k])}' for k,label in (('alpha','alpha'),('dropout','dropout')) if k in settings]
+    if settings.get('targets'):
+        lora.append('layers '+', '.join(clean(t) for t in settings['targets']))
+    if settings.get('accumulation',1)!=1:
+        lora.append(f'{clean(settings["accumulation"])} {"prompt groups" if rl else "examples"} per update')
+    if lora:
+        out.append('- LoRA: '+', '.join(lora))
     if rl and report.get('reward'):
         r=report['reward']
         out.append(f'- Reward: {clean(r["template"])}, correctness weight {clean(r["correctness"])}, format weight {clean(r["format"])}, '

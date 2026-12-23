@@ -7,7 +7,7 @@ type Range={correct:number,n:number,low:number,high:number}
 type Summary={warnings:string[],progress:{step:number,loss:number,accuracy:number}[],test:{before:Range,after:Range,improved:number[]|null,regressed:number[]|null,examples:{prompt:string,reference:string,before:string,after:string}[]}}
 const range=(x:Range)=>`${x.correct}/${x.n} · ${Math.round(100*x.low)}–${Math.round(100*x.high)}%`
 type Score={loss:number,accuracy:number,predictions:string[]}
-export type Result={report:{parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,split_hash?:string,data?:{budget:number}|null,method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
+export type Result={report:{parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,split_hash?:string,data?:{budget:number}|null,settings?:{rank?:number,lr?:number,alpha?:number,dropout?:number,targets?:string[],accumulation?:number},method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
 export function Results(){
   const [result,set]=useState<Result>()
   const [error,warn]=useState('')
@@ -47,8 +47,8 @@ export function Results(){
       {typeof r.reserved_bytes==='number'&&<>Peak reserved · {mib(r.reserved_bytes)}<br/></>}
       {typeof r.memory?.planned_bytes==='number'&&<>Planned · {mib(r.memory.planned_bytes)}</>}</p></>}
       <h3>{rl?'Group reward':'Training loss'}</h3>
-      {rl&&<p>{rollouts.length} groups · {rollouts.filter(e=>e.flat).length} with identical scores. Check test accuracy separately.</p>}
-      <svg viewBox="0 0 400 140" aria-label={rl?"Reward by group":"Loss by training step"}><polyline fill="none" stroke="#344fcd" strokeWidth="2" points={(rl?rollouts.map(e=>e.reward!):values).map((v,i,series)=>[i*398/Math.max(1,series.length-1),136-v/(rl?1:peak)*132].join(',')).join(' ')}/></svg>
+      {rl&&<p>{rollouts.length} {(r.settings?.accumulation??1)>1?'updates':'groups'} · {rollouts.filter(e=>e.flat).length} with identical scores{(r.settings?.accumulation??1)>1?' in every group':''}. Check test accuracy separately.</p>}
+      <svg viewBox="0 0 400 140" aria-label={rl?"Reward by update":"Loss by training step"}><polyline fill="none" stroke="#344fcd" strokeWidth="2" points={(rl?rollouts.map(e=>e.reward!):values).map((v,i,series)=>[i*398/Math.max(1,series.length-1),136-v/(rl?1:peak)*132].join(',')).join(' ')}/></svg>
       <table><thead><tr><th>Metric</th><th>Baseline</th><th>Trained</th></tr></thead>
       <tbody><tr><td>Validation loss</td><td>{r.before.loss.toFixed(3)}</td><td>{r.after.loss.toFixed(3)}</td></tr>
       <tr><td>Test exact match</td>{[r.test_before,r.test_after].map((s,i)=><td key={i}>{(100*s.accuracy).toFixed(1)}%</td>)}</tr>

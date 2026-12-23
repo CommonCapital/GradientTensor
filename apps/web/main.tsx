@@ -7,6 +7,7 @@ import {useEffect,useState} from 'react'
 import {api,download,modelName as label,QWEN,type Spec} from './client'
 import {Data,Preview,type Dataset,type Manifest} from './Data'
 import {Checks,Alerts,overLimit,useChecks} from './Checks'
+import {Lora,passes,withModel} from './Lora'
 import {Runs} from './Runs'
 import {Results} from './Results'
 
@@ -56,10 +57,10 @@ function Studio(){
     {error&&<p role="alert">{error}</p>}
     <div hidden={tab!=='Models'}><article>
       <section><h2>Base models</h2>
-      {setup.models.map(m=><button key={m} className="model" aria-pressed={m===spec.model} onClick={()=>set({...spec,model:m})}>
+      {setup.models.map(m=><button key={m} className="model" aria-pressed={m===spec.model} onClick={()=>set(withModel(spec,m))}>
         {label(m)}<span>{m===spec.model?'✓ Selected':'Select'}</span></button>)}
       <p>Local GPT-2 snapshots registered with the CLI appear here. Kaggle export supports built-ins and pinned public GPT-2 snapshots.</p>
-      <Hub choose={model=>{set({...spec,model});navigate('Training')}}/></section>
+      <Hub choose={model=>{set(withModel(spec,model));navigate('Training')}}/></section>
       <section><small>{job.model==='distilgpt2'||qwen?'SFT + GRPO':'SFT'} · {quantizable?'LoRA + QLoRA':'LoRA'}</small><h2>{label(job.model)}</h2>
       {hub?<><p>Public GPT-2 snapshot · revision locked</p><pre>{job.model}</pre></>:small?<><p>Pretrained Llama-family decoder · 135M parameters. Choose LoRA or 4-bit NF4 QLoRA for supervised training.</p><pre>HuggingFaceTB/SmolLM2-135M @ 93efa2f097d5</pre></>:qwen?<><p>Instruction-tuned chat model · 494M parameters · Apache-2.0. Prompts are sent as a user message in Qwen's chat format. The download is about 1 GB; use Kaggle GPU on computers with limited memory.</p><pre>Qwen/Qwen2.5-0.5B-Instruct @ 7ae557604adf</pre></>:job.model==='distilgpt2'?<><p>Pretrained GPT-2 decoder. The worker downloads the frozen base from Hugging Face.</p><pre>distilbert/distilgpt2 @ 2290a62682d0</pre></>:job.model==='demo'?<p>Randomly initialized two-layer model for pipeline checks.</p>:<pre>{job.model}</pre>}
       <p>Maximum sequence · {job.model==='demo'?'128':portable&&!hub?'512':'up to 512'} tokens including {qwen?'the chat format, ':''}the answer and EOS</p>
@@ -74,7 +75,7 @@ function Studio(){
     {reward&&tab==='RL'&&<Rewards config={reward} change={configure} reference={data.rows[0].completion}
       start={()=>{/* Qwen writes one digit per token */const c=qwen&&setup.counting.reward?{...setup.counting,model:QWEN,reward:{...setup.counting.reward,tokens:8}}:setup.counting;set(c);configure(c.reward);apply({name:'Counting',rows:c.rows,duplicates:0});navigate('Training')}}
       use={async()=>{
-        const next:Spec={...job,objective:'grpo',method:'lora',model:qwen?QWEN:'distilgpt2',reward}
+        const next:Spec={...withModel(job,qwen?QWEN:'distilgpt2'),objective:'grpo',method:'lora',reward}
         try{
           await api('manifest',next)
           set(next);navigate('Training')
@@ -100,12 +101,13 @@ function Studio(){
         e.preventDefault();lock(true);warn('')
         try{download(await api('notebook',job),'GradientTensor.ipynb')}catch(err){warn(String(err))}finally{lock(false)}
       }}><div className="grid">{settings.map(([key,title,min,max])=><label key={key}>{title}
-        <input required type="number" min={min} max={max} step={key==='lr'?'any':1} value={Number.isNaN(job[key])?'':job[key]} onChange={e=>set({...spec,[key]:e.target.valueAsNumber})}/></label>)}</div></form>
+        <input required type="number" min={min} max={max} step={key==='lr'?'any':1} value={Number.isNaN(job[key])?'':job[key]} onChange={e=>set({...spec,[key]:e.target.valueAsNumber})}/></label>)}</div>
+      <Lora spec={spec} set={set}/></form>
       <button disabled={!compatible} className="secondary" onClick={()=>{if((document.getElementById('config') as HTMLFormElement).reportValidity())download(job)}}>Save job.json</button>
       </section>
       <div className="right"><section><small>RUN PLAN</small><h2>Training destination</h2>
       {manifest&&<div className="stats">{['train','validation','test'].map(k=><div key={k}><strong>{manifest.counts[k]}</strong>{k}</div>)}</div>}
-      <p>{rl?'One prompt group per update':'One example per update'} · {manifest&&Number.isFinite(job.steps)?(job.steps/manifest.counts.train).toFixed(2):'—'} passes over training data</p>
+      <p>{(job.accumulation??1)>1?`${job.accumulation} ${rl?'prompt groups':'examples'} per update`:rl?'One prompt group per update':'One example per update'} · {manifest&&Number.isFinite(passes(job,manifest.counts.train))?passes(job,manifest.counts.train).toFixed(2):'—'} passes over training data</p>
       <Alerts report={checks.report}/>
       <Execution job={job} portable={portable} valid={compatible&&!!manifest&&!overLimit(checks.report)} busy={busy} started={()=>navigate('Results')}/>
       <button className="secondary" onClick={()=>navigate('Results')}>Review results →</button></section></div>
