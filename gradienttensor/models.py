@@ -23,6 +23,18 @@ QWEN_CHAT = ('<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You ar
              '<|im_start|>user\n','<|im_end|>\n<|im_start|>assistant\n')
 
 
+def qwen_text(text, history=()):
+    """render() for Qwen without its tokenizer, for counting tokens in the studio."""
+    before,after=QWEN_CHAT
+    if not history:
+        return before+text+after
+    if history[0].role=='system':
+        out=''
+    else:
+        out=before.removesuffix('<|im_start|>user\n')
+    return out+''.join(f'<|im_start|>{t.role}\n{t.content}<|im_end|>\n' for t in history)+'<|im_start|>user\n'+text+after
+
+
 SPECIAL=('bos_token','eos_token','unk_token','pad_token')
 # GPT-2 has no segment embeddings: token_type_ids are looked up in the word embedding table and added
 # to every position. The generic tokenizer class returns them by default, GPT2TokenizerFast does not.
@@ -198,10 +210,13 @@ def saved(folder, model, quantized=False):
     return load(folder/'base')
 
 
-def render(tok, model, objective, text):
+def render(tok, model, objective, text, history=()):
     """Exact text the model sees before its answer. Training, evaluation and the playground share it."""
     if model==QWEN:
-        return tok.apply_chat_template([dict(role='user',content=text)],tokenize=False,add_generation_prompt=True)
+        messages=[dict(role=t.role,content=t.content) for t in history]+[dict(role='user',content=text)]
+        return tok.apply_chat_template(messages,tokenize=False,add_generation_prompt=True)
+    if history:
+        raise ValueError('Conversations need a chat model')
     return text if objective=='grpo' else text+'\n'
 
 

@@ -1,6 +1,8 @@
 """Turn before/after scores into honest comparisons. No model code: works on saved reports."""
 import math
 
+from .core import transcript
+
 PROGRESS_ROWS = 50   # Validation examples scored during training, so checks stay cheap on large datasets.
 PROGRESS_EVERY = 25  # Same cadence as checkpoints.
 ANSWER_TOKENS = 12   # Shortest generation limit when scoring supervised runs, and the only one in older reports.
@@ -42,7 +44,7 @@ def compare(before,after,rows):
         improved=[i for i,(a,b) in enumerate(zip(was,now)) if b and not a],regressed=regressed,
         # One answer for every prompt can still score well on an unbalanced or two-label dataset.
         collapsed=len(answers)==1 and len({r.completion for r in rows})>1,
-        examples=[dict(prompt=rows[i].prompt,reference=rows[i].completion,
+        examples=[dict(prompt=transcript(rows[i].history,rows[i].prompt),reference=rows[i].completion,
                        before=before[i].strip(),after=after[i].strip()) for i in regressed[:5]])
 
 

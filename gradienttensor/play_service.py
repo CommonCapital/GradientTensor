@@ -18,7 +18,7 @@ from pydantic import Field
 
 from . import execution,history,store
 from .core import Strict,digest
-from .playground import Request,verify
+from .playground import Request,check_history,verify
 
 busy=threading.Lock()
 active=set()
@@ -258,12 +258,12 @@ def prompts(key):
         else:
             folder=store.ROOT/'runs'/entry['job']
         path=folder/'splits.json'
-        if not path.is_file() or path.stat().st_size>10_000_000:
+        if not path.is_file() or path.stat().st_size>40_000_000:
             raise ValueError('Split file unavailable')
         splits=json.loads(path.read_text())
     rows=splits.get('test') or []
     return dict(split='test',total=len(rows),
-                items=[dict(text=r['prompt'],reference=r['completion']) for r in rows[:20]])
+                items=[dict(text=r['prompt'],reference=r['completion'],history=r.get('history',[])) for r in rows[:20]])
 
 
 # Sessions ---------------------------------------------------------------------------------------
@@ -335,6 +335,7 @@ Path('comparison.json').write_text(json.dumps(answer))
 def launch(request):
     chosen,location=plan(request)
     first=chosen[0]
+    check_history(request.items,first['model'])
     base=dict(model=first['model'],method=first['method'],objective=first['objective'],
               hashes=first['base'],reward=first['reward'])
     key=uuid.uuid4().hex

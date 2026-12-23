@@ -1,9 +1,9 @@
 import {useEffect,useState} from 'react'
-import {api,modelName,type Pair,type Spec} from './client'
+import {api,modelName,transcript,type Pair,type Spec} from './client'
 import type {Dataset} from './Data'
 
 type Side=Pair&{split:string}
-type Tokens={status:'download'|'library'}|{status:'ready',limit:number,longest:number,median:number,width:number,bins:number[],budget:number,over:number,unreachable:number,too_long:string[]}
+type Tokens={status:'download'|'library'|'chat'}|{status:'ready',limit:number,longest:number,median:number,width:number,bins:number[],budget:number,over:number,unreachable:number,too_long:string[]}
 export type Report={total:number,similar:number,remaining:number,partial:boolean,conflicts:number,leaks:{validation:number,test:number},examples:{first:Side,second:Side}[],tokens:Tokens}
 type State={report?:Report,error:string,again:()=>void}
 
@@ -32,6 +32,7 @@ export function Alerts({report}:{report?:Report}){
   if(!report)return null
   const t=report.tokens
   return <>
+    {t.status==='chat'&&<p role="alert">This dataset has conversations, which need a chat model. Select Qwen2.5-0.5B Instruct in Models.</p>}
     {t.status==='ready'&&t.over>0&&<p role="alert">{some(t.over,'example')} exceed{t.over===1?'s':''} the {t.limit}-token limit. Shorten or remove {t.over===1?'it':'them'} before training.</p>}
     {report.leaks.test>0&&<p role="alert">{some(report.leaks.test,'test example')} closely match{report.leaks.test===1?'es':''} a training prompt. Test scores may be too high. See Datasets.</p>}
   </>
@@ -66,7 +67,7 @@ export function Checks({data,model,state,apply}:{data:Dataset,model:string,state
       <p>{some(r.similar,'prompt')} nearly repeat{r.similar===1?'s':''} another one in this dataset.</p>
       {r.leaks.test+r.leaks.validation>0&&<p role="alert">{r.leaks.test} test and {r.leaks.validation} validation examples closely match a training prompt. Scores on them may show memory, not learning.</p>}
       {r.conflicts>0&&<p role="alert">{some(r.conflicts,'similar pair')} {r.conflicts===1?'has':'have'} different answers. Check which is right.</p>}
-      <details><summary>Show examples</summary>{r.examples.map((x,i)=><pre key={i}>{[x.first,x.second].map(s=>`${s.split} · ${s.prompt} → ${s.completion}`).join('\n\n')}</pre>)}</details>
+      <details><summary>Show examples</summary>{r.examples.map((x,i)=><pre key={i}>{[x.first,x.second].map(s=>`${s.split} · ${transcript(s.prompt,s.history)} → ${s.completion}`).join('\n\n')}</pre>)}</details>
       {r.remaining>=10?<><button className="secondary" disabled={!!busy} onClick={()=>act('distinct',async()=>{
         const next=await api<{rows:Pair[],removed:number}>('datasets/distinct',{rows:data.rows})
         apply({...data,rows:next.rows,similar:(data.similar??0)+next.removed})
@@ -81,7 +82,7 @@ export function Checks({data,model,state,apply}:{data:Dataset,model:string,state
       {t.over>0&&<><p role="alert">{some(t.over,'example')} exceed{t.over===1?'s':''} the limit. Training would stop.</p>
       <details><summary>Show the first ones</summary>{t.too_long.map((p,i)=><pre key={i}>{p}…</pre>)}</details></>}
       {t.unreachable>0&&<p role="alert">{some(t.unreachable,'scored answer')} {t.unreachable===1?'is':'are'} longer than the {t.budget} tokens generated for scoring, so {t.unreachable===1?'it':'they'} can never count as an exact match.</p>}
-    </>:t.status==='library'?<p>Install the tokenizers package on the studio host to count tokens here. The training worker still checks the limit.</p>:<>
+    </>:t.status==='chat'?<p>{modelName(model)} does not support conversations. Select Qwen2.5-0.5B Instruct in Models to count tokens and train.</p>:t.status==='library'?<p>Install the tokenizers package on the studio host to count tokens here. The training worker still checks the limit.</p>:<>
       <p>{modelName(model)} needs its tokenizer to count tokens. This downloads only that file from Hugging Face, 2–7 MB for built-in models. Your data stays here.</p>
       <button className="secondary" disabled={!!busy} onClick={()=>act('tokenizer',async()=>{await api('tokenizer',{model});state.again()})}>{busy==='tokenizer'?'Downloading…':'Download tokenizer'}</button></>}
     {error&&<p role="alert">{error}</p>}

@@ -17,9 +17,9 @@ from statistics import median
 from pydantic import Field
 
 from . import store
-from .core import Pair, Spec, Strict, split_indices
+from .core import Pair, Spec, Strict, split_indices, transcript, unique_rows
 from .evaluation import answer_limit
-from .models import PINS, QWEN_CHAT
+from .models import PINS, qwen_text
 from .core import QWEN
 
 SIMILAR = .75              # Weighted Jaccard overlap at which two prompts count as near-duplicates.
@@ -94,7 +94,7 @@ def similar(prompts):
 
 
 def neighbours(rows):
-    pairs,partial=similar(tuple(r.prompt for r in rows))
+    pairs,partial=similar(tuple('\n'.join([*(t.content for t in r.history),r.prompt]) for r in rows))
     near=defaultdict(set)
     for i,j in pairs:
         near[i].add(j)
@@ -220,6 +220,8 @@ def fetch(model):
 
 def measure(check):
     """Token lengths as the training worker will see them, or why they are unavailable."""
+    if check.model!=QWEN and any(r.history for r in check.rows):
+        return dict(status='chat')
     if check.model=='demo':
         # The fixture tokenizer has one token per UTF-8 byte.
         count=lambda texts:[len(t.encode()) for t in texts]
@@ -236,13 +238,16 @@ def measure(check):
         limit=512
         if not pinned(check.model):
             limit=min(limit,json.loads((path.parent/'config.json').read_text())['n_positions'])
-    before,after=QWEN_CHAT if check.model==QWEN else ('','' if check.objective=='grpo' else '\n')
-    size=lengths(count([before+r.prompt+after for r in check.rows]),count([r.completion for r in check.rows]),
+    if check.model==QWEN:
+        texts=[qwen_text(r.prompt,r.history) for r in check.rows]
+    else:
+        texts=[r.prompt+('' if check.objective=='grpo' else '\n') for r in check.rows]
+    size=lengths(count(texts),count([r.completion for r in check.rows]),
                  limit,check.tokens if check.objective=='grpo' else None)
     return dict(size,status='ready',over=len(size['over']),unreachable=len(size['unreachable']),
-                too_long=[check.rows[i].prompt[:300] for i in size['over'][:3]])
+                too_long=[transcript(check.rows[i].history,check.rows[i].prompt)[:300] for i in size['over'][:3]])
 
 
 def run(check):
-    rows=Spec(rows=check.rows).rows
+    rows=unique_rows(check.rows)
     return dict(overlap(rows),total=len(rows),tokens=measure(check.model_copy(update=dict(rows=rows))))

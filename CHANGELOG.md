@@ -12,8 +12,14 @@ First alpha. Interfaces and file formats can still change.
 - Checkpoint resume for SFT and GRPO, and recovery of crashed Kaggle runs.
 - Model card in every adapter export, uncertainty ranges, result warnings and validation checks during training.
 - Dataset checks for near-duplicates, held-out examples that match training prompts, token lengths and answers too long to score.
+- Parquet import, and conversations with several turns for Qwen2.5 in training, scoring, data checks and the playground.
+- Option to skip records that cannot be used when importing, with the reasons listed.
 - Settings for LoRA alpha, dropout, adapted layers and gradient accumulation. Jobs that do not use them are unchanged, so existing checkpoints still resume.
 - Apache-2.0 licence, pinned dependency versions and automated tests.
+
+### Changed
+
+- Prompts and answers may have up to 4,096 characters each (was 1,024), and CSV or JSONL files up to 20 MB (was 6 MB). The model's token limit still applies.
 
 ### Fixed
 

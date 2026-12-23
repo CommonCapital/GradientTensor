@@ -62,7 +62,7 @@ function Studio(){
       <p>Local GPT-2 snapshots registered with the CLI appear here. Kaggle export supports built-ins and pinned public GPT-2 snapshots.</p>
       <Hub choose={model=>{set(withModel(spec,model));navigate('Training')}}/></section>
       <section><small>{job.model==='distilgpt2'||qwen?'SFT + GRPO':'SFT'} · {quantizable?'LoRA + QLoRA':'LoRA'}</small><h2>{label(job.model)}</h2>
-      {hub?<><p>Public GPT-2 snapshot · revision locked</p><pre>{job.model}</pre></>:small?<><p>Pretrained Llama-family decoder · 135M parameters. Choose LoRA or 4-bit NF4 QLoRA for supervised training.</p><pre>HuggingFaceTB/SmolLM2-135M @ 93efa2f097d5</pre></>:qwen?<><p>Instruction-tuned chat model · 494M parameters · Apache-2.0. Prompts are sent as a user message in Qwen's chat format. The download is about 1 GB; use Kaggle GPU on computers with limited memory.</p><pre>Qwen/Qwen2.5-0.5B-Instruct @ 7ae557604adf</pre></>:job.model==='distilgpt2'?<><p>Pretrained GPT-2 decoder. The worker downloads the frozen base from Hugging Face.</p><pre>distilbert/distilgpt2 @ 2290a62682d0</pre></>:job.model==='demo'?<p>Randomly initialized two-layer model for pipeline checks.</p>:<pre>{job.model}</pre>}
+      {hub?<><p>Public GPT-2 snapshot · revision locked</p><pre>{job.model}</pre></>:small?<><p>Pretrained Llama-family decoder · 135M parameters. Choose LoRA or 4-bit NF4 QLoRA for supervised training.</p><pre>HuggingFaceTB/SmolLM2-135M @ 93efa2f097d5</pre></>:qwen?<><p>Instruction-tuned chat model · 494M parameters · Apache-2.0. Prompts are sent as a user message in Qwen's chat format, and conversations with several turns are supported. The download is about 1 GB; use Kaggle GPU on computers with limited memory.</p><pre>Qwen/Qwen2.5-0.5B-Instruct @ 7ae557604adf</pre></>:job.model==='distilgpt2'?<><p>Pretrained GPT-2 decoder. The worker downloads the frozen base from Hugging Face.</p><pre>distilbert/distilgpt2 @ 2290a62682d0</pre></>:job.model==='demo'?<p>Randomly initialized two-layer model for pipeline checks.</p>:<pre>{job.model}</pre>}
       <p>Maximum sequence · {job.model==='demo'?'128':portable&&!hub?'512':'up to 512'} tokens including {qwen?'the chat format, ':''}the answer and EOS</p>
       <button onClick={()=>navigate('Datasets')}>Prepare dataset →</button></section>
     </article></div>
@@ -77,7 +77,7 @@ function Studio(){
       use={async()=>{
         const next:Spec={...withModel(job,qwen?QWEN:'distilgpt2'),objective:'grpo',method:'lora',reward}
         try{
-          await api('manifest',next)
+          await api('memory',next)
           set(next);navigate('Training')
         }catch(e){warn(String(e))}
       }}/>}
@@ -109,7 +109,7 @@ function Studio(){
       {manifest&&<div className="stats">{['train','validation','test'].map(k=><div key={k}><strong>{manifest.counts[k]}</strong>{k}</div>)}</div>}
       <p>{(job.accumulation??1)>1?`${job.accumulation} ${rl?'prompt groups':'examples'} per update`:rl?'One prompt group per update':'One example per update'} · {manifest&&Number.isFinite(passes(job,manifest.counts.train))?passes(job,manifest.counts.train).toFixed(2):'—'} passes over training data</p>
       <Alerts report={checks.report}/>
-      <Execution job={job} portable={portable} valid={compatible&&!!manifest&&!overLimit(checks.report)} busy={busy} started={()=>navigate('Results')}/>
+      <Execution job={job} portable={portable} valid={compatible&&!!manifest&&!overLimit(checks.report)&&checks.report?.tokens.status!=='chat'} busy={busy} started={()=>navigate('Results')}/>
       <button className="secondary" onClick={()=>navigate('Results')}>Review results →</button></section></div>
     </article></div>
     <div hidden={tab!=='Results'}><article>{tab==='Results'&&<><Results key={version}/><div className="right"><CloudRuns finished={finished}/><Runs finished={finished}/></div></>}</article></div>

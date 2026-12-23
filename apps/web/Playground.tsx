@@ -1,19 +1,19 @@
 import {useEffect,useState} from 'react'
-import {api,download,modelName as short} from './client'
+import {api,download,modelName as short,QWEN,transcript,type Turn} from './client'
 
 type Kind='local'|'kaggle'|'imported'
 export type Adapter={id:string,job:string,kind:Kind,ref:string|null,created:string,model:string,method:string,
   objective:string,steps:number,rank:number|null,lr:number|null,seed:number|null,reward:{template:string}|null,
   parent:string|null,hardware:string|null,base_key:string,test_before:number|null,test_after:number|null,
   test_size:number,label:string,notes:string,exports:{count:number,last:string|null},files:number,base_run?:string|null}
-type Item={text:string,reference:string}
+type Item={text:string,reference:string,history?:Turn[]}
 type Sample={text:string,tokens:number,seconds:number,exact?:boolean,reward?:number}
 type Summary={scored:number,exact:number,reward:number|null,tokens:number,seconds:number}
 type Result={device:string,tokens:number,decoding:{mode:string,temperature:number,top_p:number,seed:number},
   objective:string,reward:{template:string}|null,columns:{id:string,label:string}[],
-  items:{text:string,reference:string|null,outputs:Record<string,Sample>}[],summary:Record<string,Summary>}
+  items:{text:string,reference:string|null,history?:Turn[],outputs:Record<string,Sample>}[],summary:Record<string,Summary>}
 type Session={id:string,status:string,location:'local'|'kaggle',ref:string|null,error:string|null,created:string,
-  request:{adapters:string[],items:{text:string,reference:string|null}[],tokens:number},result:Result|null}
+  request:{adapters:string[],items:{text:string,reference:string|null,history?:Turn[]}[],tokens:number},result:Result|null}
 type Brief={id:string,status:string,location:string,ref:string|null,error:string|null,created:string,
   adapters:string[],prompts:number,first:string}
 
@@ -54,6 +54,7 @@ export function Playground(){
   const remote=first?.kind==='kaggle'
   const noBase=first?.kind==='imported'&&!chosen.some(a=>a.kind==='local')&&!first.base_run
   const filled=prompts.filter(p=>p.text.trim())
+  const mismatch=!!first&&first.model!==QWEN&&filled.some(p=>p.history?.length)
   const waiting=!!busy||pending(session)
 
   function refresh(){
@@ -86,15 +87,15 @@ export function Playground(){
     if(!first)return
     lock('prompts');warn('')
     try{
-      const held=await api<{items:{text:string,reference:string}[],total:number}>(`playground/${first.id}/prompts`)
-      edit(held.items.map(i=>({text:i.text,reference:i.reference??''})))
+      const held=await api<{items:Item[],total:number}>(`playground/${first.id}/prompts`)
+      edit(held.items.map(i=>({text:i.text,reference:i.reference??'',history:i.history})))
     }catch(e){warn(String(e))}finally{lock('')}
   }
   async function run(){
     lock('run');warn('');allow(false)
     try{
       const s=await api<Session>('sessions',{adapters:picked,tokens,consent,
-        items:filled.map(p=>({text:p.text,reference:p.reference.trim()||null})),
+        items:filled.map(p=>({text:p.text,reference:p.reference.trim()||null,history:p.history??[]})),
         decoding:{mode,temperature,top_p:topP,seed}})
       sessionStorage.setItem('playground',s.id);open(s);refreshSessions()
     }catch(e){warn(String(e))}finally{lock('')}
@@ -102,10 +103,10 @@ export function Playground(){
   function reopen(s:Session){
     open(s);sessionStorage.setItem('playground',s.id)
     pick(s.request.adapters.filter(id=>byId[id]))
-    edit(s.request.items.map(i=>({text:i.text,reference:i.reference??''})));limit(s.request.tokens)
+    edit(s.request.items.map(i=>({text:i.text,reference:i.reference??'',history:i.history})));limit(s.request.tokens)
     show('Compare')
   }
-  const invalid=!chosen.length||!filled.length||!Number.isInteger(tokens)||tokens<1||tokens>128||(remote&&!consent)||noBase
+  const invalid=!chosen.length||!filled.length||!Number.isInteger(tokens)||tokens<1||tokens>128||(remote&&!consent)||noBase||mismatch
     ||(mode==='sample'&&(!(temperature>.05&&temperature<=2)||!(topP>0&&topP<=1)||!Number.isInteger(seed)||seed<0))
 
   return <>
@@ -122,11 +123,15 @@ export function Playground(){
           <small>{where(a.kind)} · {a.steps} steps{a.rank?` · r${a.rank}`:''} · held-out {pct(a.test_before)} → {pct(a.test_after)}{reason?' · '+reason:''}</small></span>
         </label>})}</div>}
       {noBase&&<p role="alert">This imported adapter needs a local run trained from the same base weights.</p>}
+      {mismatch&&<p role="alert">Prompts with earlier messages need a Qwen2.5 adapter. Remove those messages or select one.</p>}
       <h3>Prompts <small>{filled.length}/20</small></h3>
       {prompts.map((p,i)=><div key={i} className="prompt">
-        <textarea aria-label={'Prompt '+(i+1)} disabled={waiting} placeholder="Prompt" value={p.text} maxLength={2048}
+        {!!p.history?.length&&<details><summary>{p.history.length} earlier message{p.history.length===1?'':'s'} sent with this prompt</summary>
+          <pre>{p.history.map(t=>`${t.role}: ${t.content}`).join('\n')}</pre>
+          <button className="secondary" disabled={waiting} onClick={()=>{const next=[...prompts];next[i]={...p,history:undefined};edit(next);allow(false)}}>Remove earlier messages</button></details>}
+        <textarea aria-label={'Prompt '+(i+1)} disabled={waiting} placeholder="Prompt" value={p.text} maxLength={4096}
           onChange={e=>{const next=[...prompts];next[i]={...p,text:e.target.value};edit(next);allow(false)}}/>
-        <div className="row"><input aria-label={'Reference '+(i+1)} disabled={waiting} placeholder="Reference answer (optional, scores exact match)" value={p.reference} maxLength={1024}
+        <div className="row"><input aria-label={'Reference '+(i+1)} disabled={waiting} placeholder="Reference answer (optional, scores exact match)" value={p.reference} maxLength={4096}
           onChange={e=>{const next=[...prompts];next[i]={...p,reference:e.target.value};edit(next)}}/>
         <button className="secondary icon" aria-label={'Remove prompt '+(i+1)} disabled={waiting||prompts.length===1} onClick={()=>edit(prompts.filter((_,j)=>j!==i))}>×</button></div>
       </div>)}
@@ -190,7 +195,7 @@ function SessionView({session,adapters,retry}:{session:Session,adapters:Record<s
         <td>{s.tokens.toFixed(1)}</td><td>{s.seconds.toFixed(3)}</td></tr>})}</tbody></table>
       <p>Exact match compares stripped text with the reference, as in training evaluation. {r.reward?`Reward uses the run's ${r.reward.template} scorer.`:''} Prompts without a reference are not scored. Small prompt sets give noisy estimates.</p>
       {r.items.map((item,i)=><div key={i} className="item">
-        <small>PROMPT {i+1}</small><pre>{item.text}</pre>
+        <small>PROMPT {i+1}</small><pre>{transcript(item.text,item.history)}</pre>
         {item.reference!=null&&<p>Reference · <code>{item.reference}</code></p>}
         <div className="answers" style={{gridTemplateColumns:`repeat(${r.columns.length},minmax(0,1fr))`}}>{r.columns.map(c=>{const s=item.outputs[c.id];return <div key={c.id}>
           <h3>{c.id==='base'?'Base':name(adapters[c.id])||c.label} {s.exact!==undefined&&<span className={s.exact?'ok':'bad'}>{s.exact?'✓ match':'✗'}</span>}</h3>

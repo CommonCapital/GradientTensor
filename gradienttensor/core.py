@@ -43,14 +43,72 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, str_strip_whitespace=True)
 
 
+TEXT = 4096  # Characters per message. The model's token limit is checked separately.
+
+
+class Turn(Strict):
+    role: Literal['system','user','assistant']
+    content: str = Field(min_length=1, max_length=TEXT)
+
+    @field_validator('content')
+    @classmethod
+    def normalize(cls, value):
+        return unicodedata.normalize('NFC', value)
+
+
+def alternating(history):
+    """Messages before the last user message: an optional system message, then complete exchanges."""
+    body = history[1:] if history and history[0].role=='system' else history
+    if len(body)%2 or any(t.role!=('user','assistant')[i%2] for i,t in enumerate(body)):
+        raise ValueError('Messages must alternate between user and assistant, after an optional system message')
+    return history
+
+
+def transcript(history, prompt):
+    """Readable text for people. Models see the chat template instead."""
+    if not history:
+        return prompt
+    return '\n'.join([f'{t.role.capitalize()}: {t.content}' for t in history]+['User: '+prompt])
+
+
 class Pair(Strict):
-    prompt: str = Field(min_length=1, max_length=1024)
-    completion: str = Field(min_length=1, max_length=1024)
+    """One example. history holds earlier messages of a conversation and is empty for single questions."""
+    prompt: str = Field(min_length=1, max_length=TEXT)
+    completion: str = Field(min_length=1, max_length=TEXT)
+    history: list[Turn] = Field(default=[], max_length=100)
 
     @field_validator('prompt', 'completion')
     @classmethod
     def normalize(cls, value):
         return unicodedata.normalize('NFC', value)
+
+    @field_validator('history')
+    @classmethod
+    def ordered(cls, value):
+        return alternating(value)
+
+    @model_serializer(mode='wrap')
+    def compact(self, handler):
+        """Single questions must serialize exactly as before conversations existed: see Spec.compact()."""
+        data = handler(self)
+        if not data.get('history',True):
+            del data['history']
+        return data
+
+    def question(self):
+        """Everything the model sees before its final answer, as a comparable value."""
+        return tuple((t.role,t.content) for t in self.history),self.prompt
+
+
+def unique_rows(rows, skip=False):
+    """Drop exact duplicates. Different answers to one question are an error, or dropped with skip."""
+    found = {}
+    for row in rows:
+        if found.setdefault(row.question(), row) != row and not skip:
+            raise ValueError('Conflicting answers for the same prompt')
+    if len(found) < 10:
+        raise ValueError('Provide at least ten unique prompts')
+    return list(found.values())
 
 
 class Spec(Strict):
@@ -62,6 +120,8 @@ class Spec(Strict):
     def check_objective(self):
         if self.method=='qlora' and (self.model not in QUANTIZABLE or self.objective!='sft'):
             raise ValueError('QLoRA requires SmolLM2 or Qwen2.5 and supervised fine-tuning')
+        if self.model!=QWEN and any(r.history for r in self.rows):
+            raise ValueError('Conversations need a chat model. Choose Qwen2.5-0.5B Instruct.')
         if self.objective=='sft':
             if self.reward is not None:
                 raise ValueError('Rewards require GRPO')
@@ -119,13 +179,7 @@ class Spec(Strict):
     @field_validator('rows')
     @classmethod
     def unique(cls, rows):
-        pairs = {}
-        for row in rows:
-            if pairs.setdefault(row.prompt, row) != row:
-                raise ValueError('Conflicting answers for the same prompt')
-        if len(pairs) < 10:
-            raise ValueError('Provide at least ten unique prompts')
-        return list(pairs.values())
+        return unique_rows(rows)
 
     def split(self):
         return {k:[self.rows[i] for i in v] for k,v in split_indices(len(self.rows)).items()}

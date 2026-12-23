@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from .core import Strict
+from .core import QWEN, TEXT, Strict, Turn, alternating
 from .rewards import Reward, parse, score
 
 ID = '^[a-f0-9]{32}$'
@@ -25,8 +25,14 @@ class Decoding(Strict):
 
 
 class Item(Strict):
-    text: str = Field(min_length=1,max_length=2048)
-    reference: str | None = Field(default=None,max_length=1024)
+    text: str = Field(min_length=1,max_length=TEXT)
+    reference: str | None = Field(default=None,max_length=TEXT)
+    history: list[Turn] = Field(default=[],max_length=100)
+
+    @field_validator('history')
+    @classmethod
+    def ordered(cls,value):
+        return alternating(value)
 
     @field_validator('reference')
     @classmethod
@@ -61,6 +67,11 @@ def verify(folder,expected):
             raise ValueError('Missing or changed model file: '+name)
 
 
+def check_history(items,model):
+    if model!=QWEN and any(item.history for item in items):
+        raise ValueError('Prompts with earlier messages need an adapter for a chat model (Qwen2.5)')
+
+
 def check_references(items,reward):
     if not reward:
         return
@@ -84,6 +95,7 @@ def compare(base,adapters,request):
 
     reward=Reward(**base['reward']) if base.get('reward') else None
     check_references(request.items,reward)
+    check_history(request.items,base['model'])
     verify(base['folder']/'base',base['hashes'])
     for a in adapters:
         verify(a['folder'],a['hashes'])
@@ -96,7 +108,7 @@ def compare(base,adapters,request):
     limit=min(512,model.config.max_position_embeddings)
     encoded=[]
     for i,item in enumerate(request.items,1):
-        ids=tok.encode(render(tok,base['model'],base['objective'],item.text),add_special_tokens=False)
+        ids=tok.encode(render(tok,base['model'],base['objective'],item.text,item.history),add_special_tokens=False)
         if not ids or len(ids)+request.tokens>limit:
             raise ValueError(f'Prompt {i} and generation exceed the {limit}-token context. '
                              'Shorten the prompt or reduce tokens.')
@@ -141,7 +153,7 @@ def compare(base,adapters,request):
         tuned.eval()
         columns.append(dict(id=a['id'],label=a.get('label') or a['id'][:8]))
         outputs[a['id']]=generate(tuned)
-    items=[dict(text=item.text,reference=item.reference,outputs={c['id']:outputs[c['id']][i] for c in columns})
+    items=[dict(text=item.text,reference=item.reference,history=[t.model_dump() for t in item.history],outputs={c['id']:outputs[c['id']][i] for c in columns})
            for i,item in enumerate(request.items)]
     return dict(device=device,tokens=request.tokens,decoding=d.model_dump(),
                 objective=base['objective'],model=base['model'],method=base['method'],

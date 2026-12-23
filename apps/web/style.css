@@ -35,7 +35,7 @@ p{line-height:1.55}h1,h2{margin-top:8px}td,h2{overflow-wrap:anywhere;white-space
 @media(max-width:660px){header nav{flex-wrap:wrap}header nav button{flex:1 1 27%}.answers{grid-template-columns:minmax(0,1fr)}.answers pre{min-height:70px}}
 .subnav{margin:28px 0 0;max-width:420px}.wide{margin-top:24px}.library{display:block}.library>section{margin-top:0}
 .picker{display:grid;gap:6px;margin-bottom:12px}.pick{align-items:flex-start;padding:10px 12px;border:1px solid #dce0ea;border-radius:10px;margin:0}.pick small{letter-spacing:0}.pick.muted{opacity:.55;cursor:default}
-.prompt textarea{min-height:64px;margin:4px 0 6px}.prompt{border-bottom:1px dashed #dce0ea;margin-bottom:10px}
+.prompt textarea{min-height:64px;margin:4px 0 6px}.prompt details pre{max-height:220px;overflow:auto}.prompt{border-bottom:1px dashed #dce0ea;margin-bottom:10px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.row input{margin:0 0 10px}.row .icon{flex:0 0 44px;margin:0 0 10px;padding:10px 0}.row button{width:auto}
 .item{border-top:1px solid #dddfe8;padding-top:16px;margin-top:16px}.item pre{margin:6px 0 10px}.item .answers{margin-bottom:8px}.item h3{font-size:15px;margin:0 0 6px}
 .ok{color:#24735a;font-size:13px}.bad{color:#a02c35;font-size:13px}.summary{margin:10px 0 4px}code{background:#f5f7fc;padding:2px 6px;border-radius:4px}

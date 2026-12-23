@@ -45,10 +45,10 @@ try:
         click('Models')
         click('Prepare dataset →')
         csv='question,answer\n'+''.join(f'{i},yes\n' for i in range(12))+'0,yes'
-        page.locator('input[accept=".csv,.jsonl"]').set_input_files(
+        page.locator('input[accept=".csv,.jsonl,.parquet"]').set_input_files(
             dict(name='sample.csv',mimeType='text/csv',buffer=csv.encode()))
         click('Apply mapping')
-        page.get_by_text('1 duplicates removed').wait_for()
+        page.get_by_text('1 duplicate removed').wait_for()
         page.get_by_text('No near-duplicates found').wait_for()
         page.get_by_text('limit 128 for Tiny GPT-2',exact=False).wait_for()
         click('test · 1')

@@ -16,11 +16,12 @@ import uuid
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import Response
 from .playground import Request
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .core import BUILTIN, Spec, fixture, sentiment
+from .core import BUILTIN, Spec, fixture, sentiment, unique_rows
 from .store import ROOT, connect, finish, recover_abandoned
 
 
@@ -166,9 +167,18 @@ def application(token):
         except (ValueError, csv.Error) as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @app.post('/api/datasets/parquet')
+    async def parquet(request: StarletteRequest):
+        body=bytearray()
+        async for chunk in request.stream():
+            body+=chunk
+            if len(body)>datasets.MAX_PARQUET:
+                raise HTTPException(413,'Choose a Parquet file under 100 MB')
+        return await run_in_threadpool(checked,datasets.parquet,bytes(body))
+
     @app.post('/api/datasets/distinct')
     def distinct(upload: checks.Rows):
-        rows,_=checked(checks.distinct,checked(lambda:Spec(rows=upload.rows)).rows)
+        rows,_=checked(checks.distinct,checked(unique_rows,upload.rows))
         if len(rows)<10:
             raise HTTPException(422,f'Only {len(rows)} prompts would remain. Training needs at least ten.')
         return dict(rows=rows,removed=len(upload.rows)-len(rows))
@@ -193,8 +203,8 @@ def application(token):
         return estimate(spec)
 
     @app.post('/api/manifest')
-    def preview(spec: Spec):
-        return datasets.manifest(spec)
+    def preview(data: checks.Rows):
+        return datasets.manifest(checked(unique_rows,data.rows))
 
     @app.post('/api/notebook')
     def notebook(spec: Spec):

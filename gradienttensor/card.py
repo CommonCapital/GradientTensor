@@ -44,6 +44,8 @@ def render(report):
     if counts:
         out.append(f'- Data: {counts["train"]} training, {counts["validation"]} validation and {counts["test"]} test examples. '
                    'Source, consent and licence of the data are not recorded: add them before sharing.')
+    if report.get('conversations'):
+        out.append(f'- Conversations: {clean(report["conversations"])} examples have earlier messages. Training used every assistant reply; exact match scores only the last one.')
     if report.get('split_hash'):
         out.append(f'- Split fingerprint: {clean(report["split_hash"])[:16]}')
     out.append(f'- Steps: {report["steps"]}'+''.join(f', {label} {clean(settings[k])}' for k,label in

@@ -28,10 +28,10 @@ Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows i
 ## Configure a run in the studio
 
 If you only train on Kaggle, the studio itself needs just the lightweight server dependencies. From the repository root, install them in a virtual environment with
-`python -m pip install fastapi uvicorn tokenizers 'pydantic>=2.9,<3'`. The studio uses `tokenizers` only to count tokens.
+`python -m pip install fastapi uvicorn tokenizers 'pydantic>=2.9,<3'`. The studio uses `tokenizers` only to count tokens. Add `pyarrow` to import Parquet files.
 Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the Kaggle studio build into apps/web/dist. Run `python -m gradienttensor.cli serve` and open the printed localhost link. Training dependencies are only needed on the compute host.
 
-1. In **Models**, choose Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 or the random tiny GPT-2 fixture. The built-in dataset contains 100 short synthetic sentiment classification examples. In **Datasets**, select the parity sample or upload a UTF-8 CSV with a header or JSONL with one object per line, e.g. `{"prompt":"Review: An excellent concert.\nSentiment:","completion":"positive"}`. Select prompt and completion columns, then click **Apply mapping**. Check the active dataset name and preview each split before continuing. The prior dataset remains active until mapping succeeds. Files may contain up to 5,000 records and 6 MB, with at least 10 distinct prompts. Exact duplicates collapse and conflicting answers fail. The trainer inserts a newline before the completion and appends EOS; Qwen uses its chat format instead. The whole sequence must fit 512 tokens (128 for the tiny fixture).
+1. In **Models**, choose Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 or the random tiny GPT-2 fixture. The built-in dataset contains 100 short synthetic sentiment classification examples. In **Datasets**, select the parity sample or upload a UTF-8 CSV with a header or a Parquet file, or JSONL with one object per line, e.g. `{"prompt":"Review: An excellent concert.\nSentiment:","completion":"positive"}`. Select prompt and completion columns, then click **Apply mapping**. Check the active dataset name and preview each split before continuing. The prior dataset remains active until mapping succeeds. See [Data formats](#data-formats) for conversations and limits. At least 10 distinct prompts are needed. Exact duplicates collapse and conflicting answers fail. The trainer inserts a newline before the completion and appends EOS; Qwen uses its chat format instead. The whole sequence must fit 512 tokens (128 for the tiny fixture).
 2. In **Training**, set the objective, update method, rank, learning rate, steps and seed. LoRA alpha, dropout, adapted layers and examples per update are under **LoRA details**; see [Training settings](#training-settings). Choose **This computer** or **Kaggle** under Training destination. Both use the same job specification and split. No automatic fallback between destinations occurs.
 3. Open **Results** to monitor runs and compare completed reports. Matching ignores surrounding whitespace. The sample datasets repeat one template, so scores measure performance on that template only.
 
@@ -41,6 +41,24 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 - **Read this first** lists warnings: few test examples, answers that got worse, overlapping ranges, one answer given to every prompt, and validation loss that rose after an earlier low.
 - **Validation during training** scores up to 50 validation examples (fewer, but at least 10, when answers are long) at the start, every 25 steps and at the end. These greedy checks use no random numbers, so they do not change training or exact resume. They add time, mostly for long runs.
 - **Model card**: every export includes a README.md with the base model and its licence, settings, results with ranges, warnings and limits. It contains no training examples or generated text. You can also download it from Results, including for older reports. Add the data's source and licence, and one for your adapter, before sharing.
+
+### Data formats
+
+| Format | Limit | Notes |
+|---|---|---|
+| CSV | 20 MB, 5,000 records | UTF-8 with a header row |
+| JSONL | 20 MB, 5,000 records | One object per line |
+| Parquet | 100 MB file | Needs `pyarrow`. The studio reads the first 5,000 records, or fewer if they exceed 20 MB of text, and says when it left some out. Columns with images or other binary data are ignored. |
+
+**Conversations.** If a column holds lists of messages, the studio offers it as a conversation column. Both common layouts work: `{"role":"user","content":"…"}` and `{"from":"human","value":"…"}`. In CSV files the list must be JSON text.
+
+- Each conversation is one example, so its turns never end up in different splits. Its last assistant reply is the answer to score, and everything before it is context.
+- Supervised training learns from every assistant reply. Validation loss covers all of them, and exact match covers only the last. GRPO generates and rewards only the last reply.
+- Messages must alternate between user and assistant and end with an assistant reply. One system message may come first. Tool calls, images and other roles are not supported.
+- Conversations with earlier messages or a system message need Qwen2.5, because the other models have no chat format. A conversation with just one question and one answer works with every model.
+- The whole conversation must fit the 512-token limit. The data check shows how many do not; long conversations are not shortened automatically.
+
+**Skip records that cannot be used** leaves out records with missing text, unsupported messages or a second, different answer to the same prompt, and lists the first reasons. Without it, the import stops at the first problem.
 
 ### Data checks
 
@@ -135,7 +153,7 @@ Open the [T4 report](docs/grpo-results.json) or [CPU report](docs/grpo-cpu-resul
 
 Supports supervised LoRA, supervised QLoRA (CUDA) and GRPO with LoRA. The base is Qwen/Qwen2.5-0.5B-Instruct at 7ae557604adf67be50417f59c2c2f167def9a775 (Apache-2.0, about 1 GB).
 
-- Each prompt is sent as one user message through Qwen's own chat template, which adds its default system message. The completion follows directly and ends with `<|im_end|>`. Training, evaluation, GRPO and the playground share this formatting, and the 512-token limit includes it.
+- Each prompt is sent as one user message through Qwen's own chat template, which adds its default system message. Conversations are sent with their earlier messages, and a system message of their own replaces the default. The completion follows directly and ends with `<|im_end|>`. Training, evaluation, GRPO and the playground share this formatting, and the 512-token limit includes it.
 - LoRA runs copy the published files unchanged into the run folder and compute in FP32. Fresh and resumed runs load from that copy. QLoRA runs store the quantized base.
 - Qwen's published generation defaults (repetition penalty 1.1, top-k 20, temperature 0.7) are cleared, because they would otherwise apply silently to greedy evaluation and GRPO rollouts.
 - Use a Kaggle GPU on computers with limited memory. FP32 weights take about 1.9 GB, and reload verification briefly needs a second copy.

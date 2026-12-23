@@ -12,11 +12,20 @@ from .store import ROOT, connect, event, finish, worker_lock
 
 
 def encode(tok, row, limit, model='demo', objective='sft'):
-    prompt = tok.encode(render(tok,model,objective,row.prompt), add_special_tokens=False)
+    prompt = tok.encode(render(tok,model,objective,row.prompt,row.history), add_special_tokens=False)
     answer = tok.encode(row.completion, add_special_tokens=False) + [tok.eos_token_id]
     if not prompt or len(prompt + answer) > limit:
         raise ValueError(f'Empty prompt tokens or example exceeds {limit} tokens')
-    return prompt + answer, [-100]*len(prompt) + answer, len(prompt)
+    labels = [-100]*len(prompt)
+    # Earlier assistant replies are training targets too. Each is located by rendering the conversation up to it.
+    for i,turn in enumerate(row.history):
+        if turn.role=='assistant':
+            start = len(tok.encode(render(tok,model,objective,row.history[i-1].content,row.history[:i-1]),add_special_tokens=False))
+            reply = tok.encode(turn.content, add_special_tokens=False) + [tok.eos_token_id]
+            if prompt[start:start+len(reply)] != reply:
+                raise ValueError('An earlier reply could not be located in the chat format')
+            labels[start:start+len(reply)] = reply
+    return prompt + answer, labels + answer, len(prompt)
 
 
 def run(job):
@@ -235,6 +244,9 @@ def train(db, job):
         packages={k:version(k) for k in ['torch','transformers','peft']},
         base=fingerprint(folder/'base'),
         config_hash=digest((folder/'job.json').read_bytes()),reload_verified=True)
+    conversations = sum(bool(r.history) for r in spec.rows)
+    if conversations:
+        report['conversations'] = conversations
     (export/'README.md').write_text(card.render(report),encoding='utf-8')
     report['adapter']=fingerprint(export)
     (folder/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))

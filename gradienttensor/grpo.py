@@ -24,7 +24,7 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None)
     if tok.pad_token is None:
         tok.pad_token=tok.eos_token
     tok.padding_side='left'
-    dataset=Dataset.from_list([dict(prompt=render(tok,spec.model,'grpo',r.prompt),reference=r.completion) for r in rows])
+    dataset=Dataset.from_list([dict(prompt=render(tok,spec.model,'grpo',r.prompt,r.history),reference=r.completion) for r in rows])
 
     groups=[]
 

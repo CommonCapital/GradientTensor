@@ -1,4 +1,8 @@
-export type Pair={prompt:string,completion:string}
+export type Turn={role:'system'|'user'|'assistant',content:string}
+export type Pair={prompt:string,completion:string,history?:Turn[]}
+/** Everything before the answer, readable. Models see their own chat format instead. */
+export const transcript=(prompt:string,history?:Turn[])=>history?.length
+  ?[...history.map(t=>`${t.role[0].toUpperCase()+t.role.slice(1)}: ${t.content}`),'User: '+prompt].join('\n'):prompt
 export type Reward={template:'math-v1'|'json-v1',correctness:number,format:number,group:number,tokens:number,temperature:number}
 export type Spec={method:'lora'|'qlora',objective:'sft'|'grpo',reward:Reward|null,model:string,steps:number,rank:number,lr:number,seed:number,rows:Pair[],
   // Left out of saved jobs while unused, so older checkpoints still match.
@@ -13,6 +17,14 @@ export async function api<T>(path:string,body?:unknown,method?:'PUT'|'DELETE'|'P
   const res=await fetch('/api/'+path,{method:method??(body?'POST':'GET'),
     headers:{Authorization:'Bearer '+sessionStorage.token,'Content-Type':'application/json'},
     body:JSON.stringify(body)})
+  return reply(res)
+}
+/** Send a file as it is. */
+export async function send<T>(path:string,file:File,type:string):Promise<T>{
+  return reply(await fetch('/api/'+path,{method:'POST',body:file,
+    headers:{Authorization:'Bearer '+sessionStorage.token,'Content-Type':type}}))
+}
+async function reply(res:Response){
   const data=await res.json()
   if(!res.ok)throw Error(res.status===401?'Open the link printed by the server.':Array.isArray(data.detail)?data.detail.map((x:any)=>x.loc.slice(1).join('.')+' · '+x.msg).join(' / '):String(data.detail))
   return data
