@@ -7,7 +7,7 @@ type Range={correct:number,n:number,low:number,high:number}
 type Summary={warnings:string[],progress:{step:number,loss:number,accuracy:number}[],test:{before:Range,after:Range,improved:number[]|null,regressed:number[]|null,examples:{prompt:string,reference:string,before:string,after:string}[]}}
 const range=(x:Range)=>`${x.correct}/${x.n} · ${Math.round(100*x.low)}–${Math.round(100*x.high)}%`
 type Score={loss:number,accuracy:number,predictions:string[]}
-export type Result={report:{parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,split_hash?:string,method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
+export type Result={report:{parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,split_hash?:string,data?:{budget:number}|null,method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
 export function Results(){
   const [result,set]=useState<Result>()
   const [error,warn]=useState('')

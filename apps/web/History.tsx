@@ -35,6 +35,8 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
   },[second,key])
   const options=(exclude='')=>items.filter(i=>i.id!==exclude).map(i=><option key={i.id} value={i.id}>{i.model.split('@')[0]} · {i.method} · {i.objective} · {i.id.slice(0,7)} · {i.created} UTC</option>)
   const a=result?.report,b=other?.report
+  // Supervised reports from before the limit was recorded always used 12 tokens.
+  const scoring=(r:Result['report'])=>r.data?.budget??(r.objective==='grpo'?undefined:12)
   return <section><h2>Experiment history</h2>
     <p>{items.length} saved runs · saved in local SQLite, including generated text.</p>
     {error&&<p role="alert">{error}</p>}
@@ -43,6 +45,7 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
     {a&&b&&a.job!==b.job&&<>
       <h3>Run comparison</h3>
       {(!a.split_hash||!b.split_hash||a.split_hash!==b.split_hash)&&<p role="status">{a.split_hash&&b.split_hash?'Different data splits.':'Matching splits cannot be verified.'} Compare scores with caution.</p>}
+      {scoring(a)!==undefined&&scoring(b)!==undefined&&scoring(a)!==scoring(b)&&<p role="status">Different answer limits when scoring. Test match may differ for that reason alone.</p>}
       <table><thead><tr><th>Metric</th><th>{a.job.slice(0,7)}</th><th>{b.job.slice(0,7)}</th></tr></thead>
       <tbody>{[
         ['Model',a.model,b.model],['Update',a.method,b.method],['Objective',a.objective,b.objective],
@@ -51,6 +54,7 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
         ['Peak GPU',a.peak_bytes?mib(a.peak_bytes):'—',b.peak_bytes?mib(b.peak_bytes):'—'],
         ['Validation loss',a.after.loss.toFixed(4),b.after.loss.toFixed(4)],
         ['Test match',...([a,b].map(r=>(r.test_after.accuracy*100).toFixed(1)+'%'))],
+        ['Answer limit',...[a,b].map(r=>scoring(r)===undefined?'—':scoring(r)+' tokens')],
         ['Reload',a.reload_verified?'Passed':'Unverified',b.reload_verified?'Passed':'Unverified']
       ].map(row=><tr key={row[0]}>{row.map((x,i)=><td key={i}>{x}</td>)}</tr>)}</tbody></table>
     </>}

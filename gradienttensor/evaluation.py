@@ -3,6 +3,22 @@ import math
 
 PROGRESS_ROWS = 50   # Validation examples scored during training, so checks stay cheap on large datasets.
 PROGRESS_EVERY = 25  # Same cadence as checkpoints.
+ANSWER_TOKENS = 12   # Shortest generation limit when scoring supervised runs, and the only one in older reports.
+ANSWER_CAP = 64      # Longest one. Exact match says little about longer answers, and scoring them is slow.
+
+
+def answer_limit(answers,rollout=None):
+    """Tokens generated per answer when scoring. answers: token counts of the held-out references.
+
+    GRPO is scored at its rollout limit. Otherwise the longest held-out answer fits, plus one token so a
+    model that continues past the reference is not cut off at a match.
+    """
+    return rollout or min(ANSWER_CAP,max(ANSWER_TOKENS,max(answers)+1))
+
+
+def progress_rows(limit):
+    """Fewer examples when answers are long, so checks during training cost about the same."""
+    return max(10,min(PROGRESS_ROWS,PROGRESS_ROWS*ANSWER_TOKENS//limit))
 
 
 def interval(correct,n,z=1.96):

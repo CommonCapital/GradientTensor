@@ -124,7 +124,7 @@ def train(db, job):
             losses.append(net(tensor(ids),labels=tensor(labels)).loss.item())
             output = net.generate(tensor(ids[:n]),attention_mask=tensor([1]*n),
                 pad_token_id=tok.eos_token_id,eos_token_id=tok.eos_token_id,
-                max_new_tokens=min(spec.reward.tokens if spec.reward else checks.ANSWER_TOKENS,base.config.max_position_embeddings-n),do_sample=False)
+                max_new_tokens=min(checked['budget'],base.config.max_position_embeddings-n),do_sample=False)
             predictions.append(tok.decode(output[0,n:],skip_special_tokens=True))
         matches = sum(p.strip()==row.completion for p,row in zip(predictions,splits[split]))
         return dict(loss=sum(losses)/len(losses),predictions=predictions,correct=matches,
@@ -137,11 +137,12 @@ def train(db, job):
     test_before = evaluate(model,"test")
     event(db,job,baseline=before['loss'])
     progress=[]
-    small=len(data['validation'])<=evaluation.PROGRESS_ROWS
+    scored=evaluation.progress_rows(checked['budget'])
+    small=len(data['validation'])<=scored
     def track(step,score=None):
         # Greedy scoring uses no random numbers, so checks do not change training or exact resume.
         training=model.training
-        score=score if score and small else evaluate(model,limit=evaluation.PROGRESS_ROWS)
+        score=score if score and small else evaluate(model,limit=scored)
         progress.append(dict(step=step,loss=score['loss'],accuracy=score['accuracy']))
         event(db,job,validation_step=step,validation_loss=score['loss'],validation_accuracy=score['accuracy'])
         model.train(training)

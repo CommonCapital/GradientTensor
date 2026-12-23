@@ -18,12 +18,12 @@ from pydantic import Field
 
 from . import store
 from .core import Pair, Spec, Strict, split_indices
+from .evaluation import answer_limit
 from .models import PINS, QWEN_CHAT
 from .core import QWEN
 
 SIMILAR = .75              # Weighted Jaccard overlap at which two prompts count as near-duplicates.
 WORK = 100_000_000         # Token comparisons before the search stops and reports a partial result.
-ANSWER_TOKENS = 12         # Longest answer generated when scoring supervised runs.
 TOKENIZER_BYTES = 20_000_000
 
 # Scripts written without spaces are compared per character.
@@ -134,16 +134,22 @@ def overlap(rows):
 
 
 def lengths(prompts,answers,limit,rollout=None):
-    """prompts/answers: token counts per example, without EOS. A GRPO rollout may be longer than the reference."""
+    """prompts/answers: token counts per example in dataset order, without EOS.
+
+    A GRPO rollout may be longer than the reference. Supervised runs generate answers only for held-out
+    examples, while GRPO generates them for every example.
+    """
+    parts=split_indices(len(answers))
+    held=set(range(len(answers))) if rollout else {*parts['validation'],*parts['test']}
     need=[p+max(a+1,rollout or 0) for p,a in zip(prompts,answers,strict=True)]
     longest=max(need)
     width=max(1,math.ceil(longest/12))
     bins=[0]*math.ceil(longest/width)
     for n in need:
         bins[(n-1)//width]+=1
-    budget=rollout or ANSWER_TOKENS
+    budget=answer_limit([answers[i] for i in held],rollout)
     return dict(limit=limit,longest=longest,median=float(median(need)),width=width,bins=bins,budget=budget,
-                over=[i for i,n in enumerate(need) if n>limit],unreachable=[i for i,a in enumerate(answers) if a>budget])
+                over=[i for i,n in enumerate(need) if n>limit],unreachable=[i for i,a in enumerate(answers) if i in held and a>budget])
 
 
 def recorded(rows,data,limit,rollout=None):

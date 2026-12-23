@@ -39,7 +39,7 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 
 - **95% range** shows how much the test score could move by chance (Wilson interval). A perfect 4/4 is still compatible with a true rate near 51%.
 - **Read this first** lists warnings: few test examples, answers that got worse, overlapping ranges, one answer given to every prompt, and validation loss that rose after an earlier low.
-- **Validation during training** scores up to 50 validation examples at the start, every 25 steps and at the end. These greedy checks use no random numbers, so they do not change training or exact resume. They add time, mostly for long runs.
+- **Validation during training** scores up to 50 validation examples (fewer, but at least 10, when answers are long) at the start, every 25 steps and at the end. These greedy checks use no random numbers, so they do not change training or exact resume. They add time, mostly for long runs.
 - **Model card**: every export includes a README.md with the base model and its licence, settings, results with ranges, warnings and limits. It contains no training examples or generated text. You can also download it from Results, including for older reports. Add the data's source and licence, and one for your adapter, before sharing.
 
 ### Data checks
@@ -48,7 +48,7 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 
 - **Similar prompts** finds prompts that differ only slightly, using word overlap that ignores wording shared by most prompts. It reports held-out prompts that closely match a training prompt, and similar prompts with different answers. **Keep one of each** keeps the first of each group and creates a new split.
 - **Token lengths** uses the selected model's own tokenizer. Tiny GPT-2 needs no file. Other models use a tokenizer already on this computer, or download only that file when you click the button. Training cannot start from the studio while an example is known to exceed the limit.
-- **Long answers**: scoring generates 12 tokens for supervised runs, or the rollout limit for GRPO. The check counts answers longer than that, because they can never match exactly.
+- **Long answers**: for supervised runs, scoring generates enough tokens for the longest validation or test answer plus one, with a minimum of 12 and a maximum of 64. GRPO runs use their rollout limit. The check counts scored answers longer than the limit, because they can never match exactly. Long answers make scoring slower. Reports made before this change always used 12 tokens, so their exact match is too low if answers were longer; Results points out differing limits when you compare runs.
 
 Limits: paraphrases that use different words are not found. Prompts with different numbers or operators count as different questions, so "order 12" and "order 13" are not matched. Very repetitive large datasets may be searched only partly, and the studio says so. The checks do not compare your data with public benchmarks.
 

@@ -77,10 +77,10 @@ export function Checks({data,model,state,apply}:{data:Dataset,model:string,state
     <h3>Token lengths</h3>
     {t.status==='ready'?<>
       <Histogram t={t}/>
-      <p>Median {t.median} · longest {t.longest} · limit {t.limit} for {modelName(model)}. Counts include the answer.</p>
+      <p>Median {t.median} · longest {t.longest} · limit {t.limit} for {modelName(model)}. Counts include the answer. Scoring generates up to {t.budget} tokens per answer.</p>
       {t.over>0&&<><p role="alert">{some(t.over,'example')} exceed{t.over===1?'s':''} the limit. Training would stop.</p>
       <details><summary>Show the first ones</summary>{t.too_long.map((p,i)=><pre key={i}>{p}…</pre>)}</details></>}
-      {t.unreachable>0&&<p role="alert">{some(t.unreachable,'answer')} {t.unreachable===1?'is':'are'} longer than the {t.budget} tokens generated for scoring, so {t.unreachable===1?'it':'they'} can never count as an exact match.</p>}
+      {t.unreachable>0&&<p role="alert">{some(t.unreachable,'scored answer')} {t.unreachable===1?'is':'are'} longer than the {t.budget} tokens generated for scoring, so {t.unreachable===1?'it':'they'} can never count as an exact match.</p>}
     </>:t.status==='library'?<p>Install the tokenizers package on the studio host to count tokens here. The training worker still checks the limit.</p>:<>
       <p>{modelName(model)} needs its tokenizer to count tokens. This downloads only that file from Hugging Face, 2–7 MB for built-in models. Your data stays here.</p>
       <button className="secondary" disabled={!!busy} onClick={()=>act('tokenizer',async()=>{await api('tokenizer',{model});state.again()})}>{busy==='tokenizer'?'Downloading…':'Download tokenizer'}</button></>}

@@ -67,10 +67,23 @@ def test_search_limit_is_reported(monkeypatch):
 
 
 def test_lengths():
-    r=checks.lengths([10,100,120],[1,20,8],128)
-    assert (r['longest'],r['median'],r['over'],r['unreachable'])==(129,121.,[2],[1])
-    assert sum(r['bins'])==3 and len(r['bins'])*r['width']>=129
-    assert checks.lengths([500],[1],512,rollout=16)['over']==[0]
+    parts=checks.split_indices(20)
+    test,validation,trained=parts['test'][0],parts['validation'][0],parts['train'][0]
+    def sizes(rollout=None,limit=128,**changed):
+        answers=[1]*20
+        for k,v in changed.items():
+            answers[dict(test=test,validation=validation,trained=trained)[k]]=v
+        return checks.lengths([10]*20,answers,limit,rollout)
+    r=sizes(trained=118)
+    assert (r['longest'],r['median'],r['over'])==(129,12.,[trained])
+    assert sum(r['bins'])==20 and len(r['bins'])*r['width']>=129
+    assert (r['budget'],r['unreachable'])==(12,[])  # Training answers are not scored.
+    assert [sizes(test=n)['budget'] for n in (11,12,30,63,64,65)]==[12,13,31,64,64,64]
+    assert sizes(test=64)['unreachable']==[] and sizes(validation=65)['unreachable']==[validation]
+    r=sizes(rollout=8,trained=9)
+    assert (r['budget'],r['unreachable'])==(8,[trained])
+    assert len(sizes(rollout=16,limit=25)['over'])==20
+    assert [evaluation.progress_rows(n) for n in (1,12,13,24,60,64)]==[50,50,46,25,10,10]
 
 
 def test_api(monkeypatch):
@@ -101,7 +114,7 @@ def test_api(monkeypatch):
 def test_run_records_checks():
     parts=checks.split_indices(20)
     data=[Pair(prompt=f'word{chr(97+i)} item{chr(97+i)}',completion='yes') for i in range(20)]
-    data[parts['test'][0]]=Pair(prompt=data[parts['train'][0]].prompt+'?',completion='an answer over twelve tokens')
+    data[parts['test'][0]]=Pair(prompt=data[parts['train'][0]].prompt+'?',completion='z'*70)
     spec=Spec(rows=data,steps=2)
     job=cli.submit(spec)
     train.run(job)
@@ -114,7 +127,20 @@ def test_run_records_checks():
     text=' '.join(evaluation.summarize(report)['warnings'])
     assert '1 of 2 test examples closely match' in text and 'cannot match' in text
     assert 'closely match' in card.render(report) and 'worda' not in card.render(report)
+    assert d['budget']==64
     payload=json.loads(json.dumps(history.read(job)))
     payload['report']['data']['longest']='<b>'
     with pytest.raises(ValueError):
         history.Result.model_validate(payload)
+
+
+def test_learned_long_answer_scores_as_correct():
+    """The tiny fixture does not learn to stop, so the answer fills the whole limit."""
+    answer='a'*evaluation.ANSWER_CAP
+    spec=Spec(rows=[Pair(prompt=f'word{chr(97+i)}',completion=answer) for i in range(20)],steps=60,lr=.05,rank=16)
+    job=cli.submit(spec)
+    train.run(job)
+    report=history.read(job)['report']
+    assert report['data']['budget']==64 and report['data']['unreachable']=={'validation':0,'test':0}
+    assert report['test_before']['accuracy']==0 and report['test_after']['accuracy']==1
+    assert report['test_after']['predictions']==[answer]*2

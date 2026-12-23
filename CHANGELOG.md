@@ -16,6 +16,7 @@ First alpha. Interfaces and file formats can still change.
 
 ### Fixed
 
+- Supervised runs scored answers longer than 12 tokens as wrong even when correct. The limit now follows the reference answers, up to 64 tokens.
 - Resumed GRPO runs on GPT-2 models used a tokenizer that shifted the model's outputs.
 - GRPO prompt order after a resume differed from an uninterrupted run beyond the first epoch.
 - GRPO ignored the CPU-only setting on machines with an NVIDIA GPU.
