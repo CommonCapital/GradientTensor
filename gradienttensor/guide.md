@@ -1,0 +1,85 @@
+# GradientTensor guide for AI agents
+
+Fine-tune (SFT, QLoRA) or reinforce (GRPO) language models of up to about 1 billion parameters, on this computer or a private Kaggle GPU. Every command prints one JSON object. On failure it is `{"error": {"code", "message", "fix"}}` and the exit code is 1.
+
+## Workflow
+
+```
+gradienttensor doctor                              # packages, devices, workspace, limits
+gradienttensor init sft-labels my-run              # or write job.json yourself
+gradienttensor check my-run/job.json --fetch-tokenizer
+gradienttensor train my-run/job.json --on local    # returns a run ID at once
+gradienttensor wait RUN                            # up to 100 s, then done: false; repeat it
+gradienttensor report RUN --examples 5
+gradienttensor export RUN -o adapter.zip
+```
+
+A run ID can be shortened to its first characters. Runs belong to the workspace: `GT_HOME`, or `.lab` in the current folder. Keep using the same one. `gradienttensor serve` shows the same runs to a person in a browser.
+
+## Ask the user first
+
+- **Kaggle uploads their examples and uses their quota.** Without `--accept-upload` the command stops and says what it would upload. Add the flag only after the user agreed to that upload. At most 10 submissions per 24 hours; do not raise `GT_MAX_KAGGLE_RUNS` yourself.
+- `--download` (base model, up to 1 GB) and `--fetch-tokenizer` (2-7 MB) fetch public files from Hugging Face. They send no data.
+
+## Job file
+
+```json
+{
+  "model": "qwen2.5-0.5b", "objective": "sft", "method": "lora",
+  "steps": 200, "lr": 0.0002, "rank": 8, "seed": 42,
+  "data": {"path": "data.jsonl", "prompt": "question", "completion": "answer"}
+}
+```
+
+- `data.path` is relative to the job file: CSV, JSONL or Parquet, 10 to 5,000 unique prompts. For conversations use `"messages": "column"` instead of prompt and completion. `"skip": true` leaves out unusable records.
+- One step trains on one example (SFT) or one prompt group (GRPO). `check` reports `passes` over the data; 1 to 3 is a usual start for SFT.
+- Optional: `alpha`, `dropout`, `targets`, `accumulation`. Change any setting for one command with `--set lr=0.0005`.
+- Data is split 80/10/10 with a fixed rule. Give 300 or more examples, so the test set has at least 30.
+- Prompt and answer together must fit 512 tokens.
+
+## Choose a model and method
+
+| Goal | Use |
+|---|---|
+| Try the pipeline in seconds, no download | `model: demo` (random weights, learns nothing useful) |
+| Real tasks and conversations | `qwen2.5-0.5b` |
+| Example answers exist | `objective: sft` |
+| Answers can be scored but not shown, or SFT has stalled | `objective: grpo`, LoRA only |
+| Little GPU memory | `method: qlora`, needs an NVIDIA GPU or Kaggle |
+
+`gradienttensor models` lists the rest, including imported folders. Start from SFT when you can: it is faster and more reliable than GRPO.
+
+## GRPO rewards
+
+`"reward": {"template": "answer-v1", "tokens": 192, "group": 4, "temperature": 1.0, "correctness": 1.0, "format": 0.2}`
+
+| Template | Reference | Tokens |
+|---|---|---|
+| `math-v1` | one number | 1-8 |
+| `json-v1` | flat JSON object | 4+ |
+| `label-v1` | short label, 2-50 different ones | 4-16 |
+| `choice-v1` | one letter | 2-4 |
+| `answer-v1` | number, or worked steps ending in `Answer: 42` | 128-256 |
+
+- Before training, test the reward: `gradienttensor score job.json --candidate "good" --candidate "bad"`.
+- GRPO learns only when answers in a group score differently. Look at `rollouts.no_signal` in `status` and `report`. If nearly all updates have no signal, cancel and change the task, reward or temperature.
+- Rising `well_formed` with flat `correctness` means the model learned the format, not the task. Say so.
+
+## Read results honestly
+
+- `verdict.result` is `improved`, `worse` or `unclear`, from an exact sign test on test examples whose result changed. Report `unclear` as no proven change, whatever the percentages look like.
+- Pass on every entry in `warnings`.
+- Choose settings with `gradienttensor compare RUN RUN`, which ranks on validation data. Look at the test score once, for the final choice. Picking by test score makes it meaningless.
+- `ask RUN --held-out` shows real answers next to the base model's. Read some before you claim success: the base may be right in another format.
+
+## When something fails
+
+| Code or status | Do |
+|---|---|
+| `not_ready` | Fix each entry in `problems` |
+| `busy` | One local run at a time: `wait` or `cancel` |
+| local run `failed` | Read `error` and `log`, then `resume RUN --total STEPS` if `checkpoints` is not empty |
+| Kaggle run `failed` | `recover RUN`, then `resume RUN --total STEPS --accept-upload` |
+| Kaggle refuses or rate limits | Wait 15 minutes. Do not retry in a loop: the first submission may exist |
+
+Kaggle runs queue for up to 20 minutes, and small ones then take 5 to 15. Start one, do other work, and call `wait RUN --timeout 900` in the background.

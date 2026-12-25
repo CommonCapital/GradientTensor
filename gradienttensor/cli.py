@@ -1,4 +1,3 @@
-import argparse
 import csv
 from .devices import Device
 from . import local, card, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
@@ -21,7 +20,6 @@ from pydantic import Field
 from .playground import Request
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .core import BUILTIN, IMPORTED, Spec, Strict, fixture, sentiment, unique_rows, chat, quiz, stories, REASONING
@@ -50,6 +48,20 @@ def supervise(job,cpu=False,offline=False,device="auto"):
                            env=execution.environment(cpu,offline,device),stdout=log,stderr=subprocess.STDOUT,check=True)
     except Exception as error:
         finish(connect(),job,'failed',str(error))
+
+
+def continue_run(job,step,total):
+    """Prepare a new run that starts from a verified checkpoint. The caller starts its worker."""
+    parent=ROOT/'runs'/job
+    spec,device=checkpoints.prepare(parent,step,total)
+    execution.local_check(spec,device=='cpu',device)
+    child=submit(spec)
+    try:
+        checkpoints.link(ROOT/'runs'/child,parent,step)
+    except OSError as exc:
+        finish(connect(),child,'failed',str(exc))
+        raise
+    return child,device
 
 
 def application(token):
@@ -131,12 +143,14 @@ def application(token):
                                 capture_output=True,text=True,timeout=1800,env=execution.environment(True,True))
         except subprocess.TimeoutExpired as exc:
             raise HTTPException(422,'The import took too long') from exc
-        lines=proc.stdout.strip().splitlines()
-        if proc.returncode or not lines:
-            message=next((l[7:] for l in reversed(proc.stderr.splitlines()) if l.startswith('Error: ')),
-                         'The model could not be imported. Check that PyTorch and transformers are installed.')
-            raise HTTPException(422,message)
-        return dict(id=lines[-1])
+        try:
+            answer=json.loads(proc.stdout[proc.stdout.index('{'):])
+        except ValueError:
+            answer={}
+        if proc.returncode or 'id' not in answer:
+            raise HTTPException(422,answer.get('error',{}).get('message') or
+                                'The model could not be imported. Check that PyTorch and transformers are installed.')
+        return dict(id=answer['id'])
 
     @app.post('/api/history')
     def remember(result: history.Result):
@@ -325,16 +339,8 @@ def application(token):
             row=db.execute('SELECT status FROM jobs WHERE id=?',(job,)).fetchone()
         if not row or row['status'] not in ('completed','failed','cancelled'):
             raise HTTPException(409,'Select a stopped local run')
-        parent=ROOT/'runs'/job
         try:
-            spec,device=checkpoints.prepare(parent,request.step,request.total)
-            execution.local_check(spec,device=='cpu',device)
-            child=submit(spec)
-            try:
-                checkpoints.link(ROOT/'runs'/child,parent,request.step)
-            except OSError as exc:
-                finish(connect(),child,'failed',str(exc))
-                raise
+            child,device=continue_run(job,request.step,request.total)
         except sqlite3.IntegrityError:
             raise HTTPException(409,'Another local job is active')
         except (OSError,ValueError,KeyError,subprocess.TimeoutExpired) as exc:
@@ -351,34 +357,8 @@ def application(token):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    commands = parser.add_subparsers(required=True,dest='action')
-    commands.add_parser('import-model').add_argument('path')
-    commands.add_parser('serve')
-    commands.add_parser('demo')
-    args = parser.parse_args()
-    if args.action=='import-model':
-        from .models import register
-        try:
-            key=register(args.path)
-        except (OSError,ValueError,KeyError,ImportError) as exc:
-            sys.exit(f'Error: {exc}')
-        name=local.info().get(key,{}).get('name','GPT-2 model')
-        prompts='chat format, conversations supported' if chat(key) else 'plain text prompts'
-        print(f'Imported {name} · {prompts}. Model ID:',file=sys.stderr)
-        print(key)
-    elif args.action=='demo':
-        from .train import run
-        job = submit(fixture())
-        run(job)
-        print(ROOT/'runs'/job)
-    else:
-        import uvicorn
-        token = secrets.token_hex(24)
-        app = application(token)
-        app.mount('/',StaticFiles(directory='apps/web/dist',html=True))
-        print('http://127.0.0.1:8765/#'+token,flush=True)
-        uvicorn.run(app,host='127.0.0.1',port=8765)
+    from .commands import main as run
+    run()
 
 
 if __name__=='__main__':

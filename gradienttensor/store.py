@@ -35,6 +35,7 @@ def connect():
       hash TEXT,checked REAL DEFAULT 0,report TEXT);
     CREATE TABLE IF NOT EXISTS recovered(id TEXT PRIMARY KEY,job TEXT NOT NULL,steps TEXT NOT NULL,
       device TEXT NOT NULL,objective TEXT NOT NULL,checked TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,planned INTEGER);
+    CREATE TABLE IF NOT EXISTS launches(id TEXT PRIMARY KEY,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, status TEXT, detail TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS exclusive_worker ON jobs((1))
       WHERE status IN ('preparing','running','cancelling');

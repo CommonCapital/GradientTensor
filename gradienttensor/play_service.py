@@ -27,7 +27,7 @@ FILE=re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 PENDING=('submitted','queued','running')
 MAX_ZIP=64_000_000
 MAX_FILES=256_000_000
-TEMPLATE=Path('kaggle/GradientTensor.ipynb')
+TEMPLATE=execution.TEMPLATE
 
 
 class Annotation(Strict):

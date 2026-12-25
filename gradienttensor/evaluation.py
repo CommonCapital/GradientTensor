@@ -76,6 +76,21 @@ def summarize(report):
     return dict(test=test,progress=report.get('progress') or [],warnings=warnings(report,test))
 
 
+def verdict(test):
+    """Did the test score really change? Uses an exact sign test on the examples whose result flipped."""
+    before,after=test['before'],test['after']
+    if test['improved'] is None:  # Older reports keep no per-example results.
+        clear=after['low']>before['high'] or before['low']>after['high']
+        p=None
+    else:
+        up,down=len(test['improved']),len(test['regressed'])
+        n=up+down
+        p=min(1.,2*sum(math.comb(n,k) for k in range(max(up,down),n+1))/2**n) if n else 1.
+        clear=p<.05
+    result=('improved' if after['correct']>before['correct'] else 'worse') if clear else 'unclear'
+    return dict(result=result,p=None if p is None else round(p,4))
+
+
 def examples(n):
     return f'{n} test example'+('' if n==1 else 's')
 
@@ -98,8 +113,8 @@ def warnings(report,test):
                      'generated for scoring, so they cannot match.')
     if n<30:
         notes.append(f'Only {examples(n)}. Treat the score as a rough check.')
-    if after['correct']!=before['correct'] and after['low']<=before['high'] and before['low']<=after['high']:
-        notes.append('The uncertainty ranges overlap, so the change may be chance.')
+    if after['correct']!=before['correct'] and verdict(test)['result']=='unclear':
+        notes.append('The change is small enough to be chance.')
     if (report.get('reward') or {}).get('template')=='answer-v1':
         return notes  # The loss is on the reference text, which says nothing about reasoning before the answer.
     if report['after']['loss']>report['before']['loss']:

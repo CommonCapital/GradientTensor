@@ -3,6 +3,8 @@
 **Status:** proposed, not implemented. This document describes a future extension and is not a description of current behaviour.
 **Relates to:** Technical specification v0.1, §2 (shared JobSpec), §5 (trainer adapter contract), §8 (plugin SDK), §10 (JobSpec and API), §13 (repository and packaging), §14 (roadmap).
 
+> **Status, December 2026:** the command line is built, with AI agents as its first users. See `gradienttensor guide`. It differs from this plan in four ways: the command is `gradienttensor` only, because `gt` belongs to another common tool; job files are JSON and use the studio's own setting names, with `data` naming the examples; output is always JSON; and `report` includes a verdict. The packaging split, Python library and reward plugins are still future work, as are an MCP server and budgeted sweeps.
+
 ## 1. Summary
 
 GradientTensor ships today as a local studio: a FastAPI server and a React UI. This extension makes the same capabilities available without the browser through:

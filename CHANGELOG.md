@@ -17,14 +17,18 @@ First alpha. Interfaces and file formats can still change.
 - Option to skip records that cannot be used when importing, with the reasons listed.
 - Settings for LoRA alpha, dropout, adapted layers and gradient accumulation. Jobs that do not use them are unchanged, so existing checkpoints still resume.
 - Reward templates for exact labels, multiple choice and a final answer after reasoning, with example data. GRPO answers may have up to 256 tokens (was 32).
+- Command line with JSON output for the whole workflow: check, train, wait, report, compare, ask, resume and export, here or on Kaggle.
+- Guide for AI agents (`gradienttensor guide`, AGENTS.md and a Claude skill). Kaggle uploads from the command line need `--accept-upload`.
 - Apache-2.0 licence, pinned dependency versions and automated tests.
 
 ### Changed
 
+- The warning that a score change may be chance now uses an exact sign test on the examples whose result changed, not overlapping ranges.
 - Prompts and answers may have up to 4,096 characters each (was 1,024), and CSV or JSONL files up to 20 MB (was 6 MB). The model's token limit still applies.
 
 ### Fixed
 
+- The studio and Kaggle exports work from any folder, not only the repository root.
 - GRPO on models with a context below 512 tokens now checks the prompt and answer against the model's own limit.
 - Supervised runs scored answers longer than 12 tokens as wrong even when correct. The limit now follows the reference answers, up to 64 tokens.
 - Resumed GRPO runs on GPT-2 models used a tokenizer that shifted the model's outputs.

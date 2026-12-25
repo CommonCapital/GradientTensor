@@ -18,7 +18,9 @@ from .core import BUILTIN, Spec, Strict, digest
 
 
 from pathlib import Path as _Path
-TEMPLATE=_Path('kaggle/GradientTensor.ipynb')
+# Found from any working directory, because agents and scripts rarely start in this repository.
+PROJECT=_Path(__file__).resolve().parents[1]
+TEMPLATE=PROJECT/'kaggle'/'GradientTensor.ipynb'
 
 
 class CloudJob(Strict):
@@ -160,6 +162,8 @@ def notebook(spec):
     from pathlib import Path
     if not spec.model.startswith('hf:') and spec.model not in BUILTIN:
         raise ValueError('Imported models are not uploaded. Attach the model folder yourself in the standalone Kaggle notebook.')
+    if not TEMPLATE.is_file():
+        raise ValueError('The Kaggle notebook template is missing. Install GradientTensor from a clone with: pip install -e .')
     template = json.loads(TEMPLATE.read_text())
     encoded = base64.b64encode(spec.model_dump_json().encode()).decode()
     cell = next(c for c in template['cells'] if 'job_file = None\n' in c['source'])

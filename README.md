@@ -26,6 +26,26 @@ Open the printed link and run the commands from the repository root. For a first
 
 Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows is untested.
 
+## Use it from the command line or an AI agent
+
+Everything except dataset editing also works without the browser, and every command prints JSON:
+
+```bash
+gradienttensor init sft-labels my-run
+gradienttensor check my-run/job.json --fetch-tokenizer
+gradienttensor train my-run/job.json --on local --download
+gradienttensor wait RUN
+gradienttensor report RUN
+```
+
+`gradienttensor guide` prints [the full guide](gradienttensor/guide.md): the job file, how to choose a method and reward, and how to read results. `gradienttensor COMMAND --help` lists the options.
+
+- **Claude Code** finds the skill in `.claude/skills/gradienttensor` when it works in this repository. To use it elsewhere, copy that folder to `.claude/skills/` in your project. **Codex** and other agents read [AGENTS.md](AGENTS.md); in another project, tell them to run `gradienttensor guide`.
+- **Checks come first.** `train` refuses jobs with examples that are too long or settings that do not fit, before any GPU time is used.
+- **Results have a verdict.** `report` says `improved`, `worse` or `unclear`, using an exact sign test on the test examples whose result changed. `compare` ranks runs on validation data and leaves test scores out.
+- **Uploads need your approval.** Kaggle commands stop unless `--accept-upload` is given, and the command line sends at most 10 Kaggle submissions in 24 hours. Set `GT_MAX_KAGGLE_RUNS` to change that. These guard against mistakes. They cannot stop an agent that ignores its instructions, so review what you let it run.
+- Runs are kept in `GT_HOME`, or `.lab` in the current folder. Start the studio with the same one to see them there.
+
 ## Configure a run in the studio
 
 If you only train on Kaggle, the studio itself needs just the lightweight server dependencies. From the repository root, install them in a virtual environment with
@@ -39,13 +59,13 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 ### Reading the results
 
 - **95% range** shows how much the test score could move by chance (Wilson interval). A perfect 4/4 is still compatible with a true rate near 51%.
-- **Read this first** lists warnings: few test examples, answers that got worse, overlapping ranges, one answer given to every prompt, and validation loss that rose after an earlier low.
+- **Read this first** lists warnings: few test examples, answers that got worse, changes that may be chance, one answer given to every prompt, and validation loss that rose after an earlier low.
 - **Validation during training** scores up to 50 validation examples (fewer, but at least 10, when answers are long) at the start, every 25 steps and at the end. These greedy checks use no random numbers, so they do not change training or exact resume. They add time, mostly for long runs.
 - **Model card**: every export includes a README.md with the base model and its licence, settings, results with ranges, warnings and limits. It contains no training examples or generated text. You can also download it from Results, including for older reports. Add the data's source and licence, and one for your adapter, before sharing.
 
 ### Import a local model
 
-In **Models → Import from this computer**, enter the full path of a model folder, or run `gradienttensor import-model DIRECTORY`. This needs the full installation, not only the lightweight studio. A folder inside the Hugging Face cache (`…/snapshots/<revision>`) works as it is.
+In **Models → Import from this computer**, enter the full path of a model folder, or run `gradienttensor import-model DIRECTORY`, which prints the model ID as JSON. This needs the full installation, not only the lightweight studio. A folder inside the Hugging Face cache (`…/snapshots/<revision>`) works as it is.
 
 - **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2) and `qwen2` (Qwen2 and Qwen2.5), plus GPT-2. Other types, such as Qwen3, Mistral and Gemma, are refused.
 - **Files:** config.json, tokenizer.json and one model.safetensors up to 5 GB with 16-bit or 32-bit weights. Weights split into several files, quantized weights and models with custom code are refused.
