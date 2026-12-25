@@ -16,6 +16,7 @@ First alpha. Interfaces and file formats can still change.
 - Parquet import, and conversations with several turns for Qwen2.5 in training, scoring, data checks and the playground.
 - Option to skip records that cannot be used when importing, with the reasons listed.
 - Settings for LoRA alpha, dropout, adapted layers and gradient accumulation. Jobs that do not use them are unchanged, so existing checkpoints still resume.
+- Reward templates for exact labels, multiple choice and a final answer after reasoning, with example data. GRPO answers may have up to 256 tokens (was 32).
 - Apache-2.0 licence, pinned dependency versions and automated tests.
 
 ### Changed
@@ -24,6 +25,7 @@ First alpha. Interfaces and file formats can still change.
 
 ### Fixed
 
+- GRPO on models with a context below 512 tokens now checks the prompt and answer against the model's own limit.
 - Supervised runs scored answers longer than 12 tokens as wrong even when correct. The limit now follows the reference answers, up to 64 tokens.
 - Resumed GRPO runs on GPT-2 models used a tokenizer that shifted the model's outputs.
 - GRPO prompt order after a resume differed from an uninterrupted run beyond the first epoch.

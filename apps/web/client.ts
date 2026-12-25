@@ -3,7 +3,7 @@ export type Pair={prompt:string,completion:string,history?:Turn[]}
 /** Everything before the answer, readable. Models see their own chat format instead. */
 export const transcript=(prompt:string,history?:Turn[])=>history?.length
   ?[...history.map(t=>`${t.role[0].toUpperCase()+t.role.slice(1)}: ${t.content}`),'User: '+prompt].join('\n'):prompt
-export type Reward={template:'math-v1'|'json-v1',correctness:number,format:number,group:number,tokens:number,temperature:number}
+export type Reward={template:'math-v1'|'json-v1'|'label-v1'|'choice-v1'|'answer-v1',correctness:number,format:number,group:number,tokens:number,temperature:number}
 export type Spec={method:'lora'|'qlora',objective:'sft'|'grpo',reward:Reward|null,model:string,steps:number,rank:number,lr:number,seed:number,rows:Pair[],
   // Left out of saved jobs while unused, so older checkpoints still match.
   alpha?:number|null,dropout?:number,targets?:string[]|null,accumulation?:number}

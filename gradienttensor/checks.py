@@ -36,7 +36,8 @@ class Check(Strict):
     rows: list[Pair] = Field(min_length=10,max_length=5000)
     model: str = Field(default='demo',max_length=256)
     objective: str = Field(default='sft',pattern='^(sft|grpo)$')
-    tokens: int | None = Field(default=None,ge=1,le=32)
+    tokens: int | None = Field(default=None,ge=1,le=256)
+    final: bool = False  # Scored on the final number, so long worked references are fine.
 
 
 class Rows(Strict):
@@ -134,7 +135,7 @@ def overlap(rows):
                   for i,j in pairs[:5]])
 
 
-def lengths(prompts,answers,limit,rollout=None):
+def lengths(prompts,answers,limit,rollout=None,final=False):
     """prompts/answers: token counts per example in dataset order, without EOS.
 
     A GRPO rollout may be longer than the reference. Supervised runs generate answers only for held-out
@@ -150,16 +151,16 @@ def lengths(prompts,answers,limit,rollout=None):
         bins[(n-1)//width]+=1
     budget=answer_limit([answers[i] for i in held],rollout)
     return dict(limit=limit,longest=longest,median=float(median(need)),width=width,bins=bins,budget=budget,
-                over=[i for i,n in enumerate(need) if n>limit],unreachable=[i for i,a in enumerate(answers) if i in held and a>budget])
+                over=[i for i,n in enumerate(need) if n>limit],unreachable=[i for i,a in enumerate(answers) if i in held and a>budget and not final])
 
 
-def recorded(rows,data,limit,rollout=None):
+def recorded(rows,data,limit,rollout=None,final=False):
     """Counts saved in the run report. No prompts or answers, so they can appear in a model card."""
     near=overlap(rows)
     parts=split_indices(len(rows))
     encoded={i:x for k,v in parts.items() for i,x in zip(v,data[k],strict=True)}
     order=[encoded[i] for i in range(len(rows))]
-    size=lengths([n for _,_,n in order],[len(ids)-n-1 for ids,_,n in order],limit,rollout)
+    size=lengths([n for _,_,n in order],[len(ids)-n-1 for ids,_,n in order],limit,rollout,final)
     late=set(size['unreachable'])
     return dict(similar=near['similar'],leaks=near['leaks'],partial=near['partial'],
         longest=size['longest'],median=size['median'],limit=limit,budget=size['budget'],
@@ -250,7 +251,7 @@ def measure(check):
     else:
         texts=[r.prompt+('' if check.objective=='grpo' else '\n') for r in check.rows]
     size=lengths(count(texts),count([r.completion for r in check.rows]),
-                 limit,check.tokens if check.objective=='grpo' else None)
+                 limit,check.tokens if check.objective=='grpo' else None,check.final and check.objective=='grpo')
     return dict(size,status='ready',over=len(size['over']),unreachable=len(size['unreachable']),
                 too_long=[transcript(check.rows[i].history,check.rows[i].prompt)[:300] for i in size['over'][:3]])
 

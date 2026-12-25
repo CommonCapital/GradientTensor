@@ -3,7 +3,7 @@ import {api,download,modelName as short,isChat,transcript,type Turn} from './cli
 
 type Kind='local'|'kaggle'|'imported'
 export type Adapter={id:string,job:string,kind:Kind,ref:string|null,created:string,model:string,method:string,
-  objective:string,steps:number,rank:number|null,lr:number|null,seed:number|null,reward:{template:string}|null,
+  objective:string,steps:number,rank:number|null,lr:number|null,seed:number|null,reward:{template:string,tokens?:number}|null,
   parent:string|null,hardware:string|null,base_key:string,test_before:number|null,test_after:number|null,
   test_size:number,label:string,notes:string,exports:{count:number,last:string|null},files:number,base_run?:string|null}
 type Item={text:string,reference:string,history?:Turn[]}
@@ -88,6 +88,8 @@ export function Playground(){
     lock('prompts');warn('')
     try{
       const held=await api<{items:Item[],total:number}>(`playground/${first.id}/prompts`)
+      // Reasoning is cut off before its answer at the usual limit, so use the one from training.
+      if(first.reward?.template==='answer-v1'&&first.reward.tokens)limit(first.reward.tokens)
       edit(held.items.map(i=>({text:i.text,reference:i.reference??'',history:i.history})))
     }catch(e){warn(String(e))}finally{lock('')}
   }
@@ -106,7 +108,7 @@ export function Playground(){
     edit(s.request.items.map(i=>({text:i.text,reference:i.reference??'',history:i.history})));limit(s.request.tokens)
     show('Compare')
   }
-  const invalid=!chosen.length||!filled.length||!Number.isInteger(tokens)||tokens<1||tokens>128||(remote&&!consent)||noBase||mismatch
+  const invalid=!chosen.length||!filled.length||!Number.isInteger(tokens)||tokens<1||tokens>256||(remote&&!consent)||noBase||mismatch
     ||(mode==='sample'&&(!(temperature>.05&&temperature<=2)||!(topP>0&&topP<=1)||!Number.isInteger(seed)||seed<0))
 
   return <>
@@ -142,7 +144,7 @@ export function Playground(){
       </div>
       {first?.kind==='kaggle'&&<p>Held-out prompts download from the run's Kaggle output. Loading them uploads nothing.</p>}
       <div className="grid">
-        <label>Maximum new tokens<input type="number" min={1} max={128} disabled={waiting} value={tokens||''} onChange={e=>limit(e.target.valueAsNumber)}/></label>
+        <label>Maximum new tokens<input type="number" min={1} max={256} disabled={waiting} value={tokens||''} onChange={e=>limit(e.target.valueAsNumber)}/></label>
         <label>Decoding<select aria-label="Decoding" disabled={waiting} value={mode} onChange={e=>decode(e.target.value==='sample'?'sample':'greedy')}>
           <option value="greedy">Greedy</option><option value="sample">Sampling</option></select></label>
         {mode==='sample'&&<>
@@ -188,12 +190,12 @@ function SessionView({session,adapters,retry}:{session:Session,adapters:Record<s
     {session.error&&<p role="alert">{session.error}</p>}
     {r&&<>
       <small>{r.device.toUpperCase()} · {r.decoding.mode==='greedy'?'GREEDY':`T ${r.decoding.temperature} · TOP-P ${r.decoding.top_p} · SEED ${r.decoding.seed}`} · LIMIT {r.tokens}</small>
-      <table className="summary"><thead><tr><th>Model</th><th>Exact match</th>{r.reward&&<th>Mean reward</th>}<th>Tokens</th><th>Seconds</th></tr></thead>
+      <table className="summary"><thead><tr><th>Model</th><th>{r.reward?.template==='answer-v1'?'Final answer':'Exact match'}</th>{r.reward&&<th>Mean reward</th>}<th>Tokens</th><th>Seconds</th></tr></thead>
       <tbody>{r.columns.map(c=>{const s=r.summary[c.id];return <tr key={c.id}>
         <td>{c.id==='base'?'Base model':name(adapters[c.id])||c.label}</td>
         <td>{s.scored?`${s.exact}/${s.scored}`:'—'}</td>{r.reward&&<td>{s.reward==null?'—':s.reward.toFixed(2)}</td>}
         <td>{s.tokens.toFixed(1)}</td><td>{s.seconds.toFixed(3)}</td></tr>})}</tbody></table>
-      <p>Exact match compares stripped text with the reference, as in training evaluation. {r.reward?`Reward uses the run's ${r.reward.template} scorer.`:''} Prompts without a reference are not scored. Small prompt sets give noisy estimates.</p>
+      <p>{r.reward?.template==='answer-v1'?'Final answer compares the last number with the reference':'Exact match compares stripped text with the reference'}, as in training evaluation. {r.reward?`Reward uses the run's ${r.reward.template} scorer.`:''} Prompts without a reference are not scored. Small prompt sets give noisy estimates.</p>
       {r.items.map((item,i)=><div key={i} className="item">
         <small>PROMPT {i+1}</small><pre>{transcript(item.text,item.history)}</pre>
         {item.reference!=null&&<p>Reference · <code>{item.reference}</code></p>}

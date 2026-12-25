@@ -286,7 +286,7 @@ def test_playground_guardrails():
     from gradienttensor import play_service
     good=dict(adapters=['a'*32],items=[dict(text='hello')])
     Request(**good)
-    for bad in [dict(good,items=[]),dict(good,items=[dict(text='')]),dict(good,tokens=0),dict(good,tokens=129),
+    for bad in [dict(good,items=[]),dict(good,items=[dict(text='')]),dict(good,tokens=0),dict(good,tokens=257),
                 dict(good,adapters=['a'*32,'a'*32]),dict(good,adapters=['../jobs']),
                 dict(good,items=[dict(text='x')]*21),dict(good,adapters=['a'*32,'b'*32,'c'*32,'d'*32])]:
         with pytest.raises(ValueError):

@@ -24,7 +24,7 @@ from starlette.requests import Request as StarletteRequest
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .core import BUILTIN, IMPORTED, Spec, Strict, fixture, sentiment, unique_rows, chat
+from .core import BUILTIN, IMPORTED, Spec, Strict, fixture, sentiment, unique_rows, chat, quiz, stories, REASONING
 from .store import ROOT, connect, finish, recover_abandoned
 
 
@@ -117,7 +117,7 @@ def application(token):
 
     @app.get('/api/setup')
     def setup():
-        return dict(counting=counting(),spec=sentiment(),demo=fixture(),models=list(BUILTIN)+sorted(p.name for p in (ROOT/'models').glob('*') if re.fullmatch('[a-f0-9]{64}|'+IMPORTED,p.name)),
+        return dict(counting=counting(),quiz=quiz(),stories=stories(),reasoning=REASONING,spec=sentiment(),demo=fixture(),models=list(BUILTIN)+sorted(p.name for p in (ROOT/'models').glob('*') if re.fullmatch('[a-f0-9]{64}|'+IMPORTED,p.name)),
                     names={k:v['name'] for k,v in local.info().items()})
 
     @app.post('/api/models')

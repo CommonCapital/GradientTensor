@@ -1,6 +1,6 @@
 from typing import Literal
 from .hub import PIN
-from .rewards import Reward, parse
+from .rewards import Reward, label_set, parse
 from pydantic import model_serializer, model_validator
 import hashlib
 import json
@@ -152,6 +152,8 @@ class Spec(Strict):
                     parse(row.completion,self.reward.template)
                 except ValueError as exc:
                     raise ValueError(f'Reference {i}: {exc}') from exc
+            if self.reward.template=='label-v1':
+                self.reward=self.reward.model_copy(update=dict(labels=label_set(r.completion for r in self.rows)))
         return self
 
     model: str = Field(default='demo', pattern=r'^(demo|distilgpt2|smollm2|qwen2\.5-0\.5b|[a-f0-9]{64}|'+IMPORTED+'|'+PIN+r')$')
@@ -217,6 +219,37 @@ def sentiment():
                            ('awful','negative'),('horrible','negative'),('bad','negative'),('dreadful','negative')]:
             rows.append(Pair(prompt=f'Review: The {noun} was {word}.\nSentiment:',completion=label))
     return Spec(model='distilgpt2',rows=rows,rank=8,steps=150,lr=.0005)
+
+
+def quiz():
+    """Multiple choice with answers that can be checked by eye."""
+    draw = random.Random(3)
+    rows = []
+    for i in range(80):
+        numbers = draw.sample(range(10,1000),4)
+        largest = i%2==0
+        options = '\n'.join(f'{l}) {n}' for l,n in zip('ABCD',numbers))
+        rows.append(Pair(prompt=f'Which number is the {"largest" if largest else "smallest"}?\n{options}\nAnswer with the letter only.',
+                         completion='ABCD'[numbers.index((max if largest else min)(numbers))]))
+    return rows
+
+
+REASONING = 'Think step by step. Then end with one line in this form: Answer: <number>'
+
+
+def stories():
+    """Two-step word problems for rewards on the final answer."""
+    draw = random.Random(4)
+    rows = []
+    for i in range(80):
+        name = ('Ada','Ben','Cleo','Dan','Eve')[i%5]
+        thing = ('apples','books','coins','pens')[i%4]
+        boxes,each,change = draw.randint(3,9),draw.randint(4,12),draw.randint(2,11)
+        more = i%2==0
+        rows.append(Pair(prompt=f'{name} has {boxes} boxes with {each} {thing} in each. {name} then {"buys" if more else "gives away"} '
+                                f'{change} {thing}. How many {thing} does {name} have now?\n\n{REASONING}',
+                         completion=str(boxes*each+(change if more else -change))))
+    return rows
 
 
 def counting():

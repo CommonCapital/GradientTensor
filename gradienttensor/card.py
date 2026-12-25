@@ -3,7 +3,7 @@
 Cards travel with shared adapters, so they never contain dataset examples or generated text.
 """
 from .core import QWEN
-from .evaluation import summarize
+from .evaluation import metric, summarize
 
 NAMES={'demo':'Tiny GPT-2 (random fixture)','distilgpt2':'DistilGPT2','smollm2':'SmolLM2-135M',QWEN:'Qwen2.5-0.5B Instruct'}
 LICENSES={'distilgpt2':'Apache-2.0','smollm2':'Apache-2.0',QWEN:'Apache-2.0'}
@@ -45,7 +45,7 @@ def render(report):
         out.append(f'- Data: {counts["train"]} training, {counts["validation"]} validation and {counts["test"]} test examples. '
                    'Source, consent and licence of the data are not recorded: add them before sharing.')
     if report.get('conversations'):
-        out.append(f'- Conversations: {clean(report["conversations"])} examples have earlier messages. Training used every assistant reply; exact match scores only the last one.')
+        out.append(f'- Conversations: {clean(report["conversations"])} examples have earlier messages. Training used every assistant reply; scores cover only the last one.')
     if report.get('split_hash'):
         out.append(f'- Split fingerprint: {clean(report["split_hash"])[:16]}')
     out.append(f'- Steps: {report["steps"]}'+''.join(f', {label} {clean(settings[k])}' for k,label in
@@ -66,9 +66,9 @@ def render(report):
     out.append(f'- Hardware: {clean(report["hardware"])}, {report["seconds"]:.0f} s')
     if report.get('packages'):
         out.append('- Packages: '+', '.join(f'{clean(k)} {clean(v)}' for k,v in sorted(report['packages'].items())))
-    out+=['','## Results','','Exact match with 95% ranges, on held-out examples not used for training.','',
+    out+=['','## Results','',f'{metric(report).capitalize()} with 95% ranges, on held-out examples not used for training.','',
         '| | Before | After |','|---|---:|---:|',
-        f'| Test exact match | {score(test["before"])} | {score(test["after"])} |',
+        f'| Test {metric(report)} | {score(test["before"])} | {score(test["after"])} |',
         f'| Validation loss | {report["before"]["loss"]:.4f} | {report["after"]["loss"]:.4f} |','']
     if test['regressed'] is not None:
         out+=[f'Compared with the base model, {len(test["improved"])} test answers became correct and {len(test["regressed"])} became wrong.','']

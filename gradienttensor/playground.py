@@ -43,7 +43,7 @@ class Item(Strict):
 class Request(Strict):
     adapters: list[str] = Field(min_length=1,max_length=3)
     items: list[Item] = Field(min_length=1,max_length=20)
-    tokens: int = Field(default=24,ge=1,le=128)
+    tokens: int = Field(default=24,ge=1,le=256)
     decoding: Decoding = Decoding()
     consent: bool = False
 
@@ -91,10 +91,12 @@ def compare(base,adapters,request):
     """
     import torch
     from peft import PeftModel
+    from .evaluation import matcher
     from .models import render,saved
 
     reward=Reward(**base['reward']) if base.get('reward') else None
     check_references(request.items,reward)
+    correct=matcher(reward)
     check_history(request.items,base['model'])
     verify(base['folder']/'base',base['hashes'])
     for a in adapters:
@@ -135,7 +137,7 @@ def compare(base,adapters,request):
             sample=dict(text=text,tokens=len(response),seconds=seconds)
             ref=request.items[i].reference
             if ref is not None:
-                sample['exact']=text.strip()==ref.strip()
+                sample['exact']=correct(text,ref)
                 if reward:
                     sample['reward']=score(reward,ref,text)['total']
             out.append(sample)

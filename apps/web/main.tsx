@@ -5,7 +5,7 @@ import {Execution,CloudRuns} from './Execution'
 import {Rewards} from './Rewards'
 import {createRoot} from 'react-dom/client'
 import {useEffect,useState} from 'react'
-import {api,download,isChat,isDecoder,isImported,modelName as label,nameModels,QWEN,type Spec} from './client'
+import {api,download,isChat,isDecoder,isImported,modelName as label,nameModels,QWEN,type Pair,type Spec} from './client'
 import {Data,Preview,type Dataset,type Manifest} from './Data'
 import {Checks,Alerts,overLimit,useChecks} from './Checks'
 import {Lora,passes,withModel} from './Lora'
@@ -13,7 +13,7 @@ import {Runs} from './Runs'
 import {Results} from './Results'
 
 const tabs=['Models','Datasets','RL','Training','Results','Playground']
-type Setup={counting:Spec,spec:Spec,demo:Spec,models:string[],names:Record<string,string>}
+type Setup={counting:Spec,quiz:Pair[],stories:Pair[],reasoning:string,spec:Spec,demo:Spec,models:string[],names:Record<string,string>}
 const settings=[
   ['steps','Training steps',1,1000],['lr','Learning rate',0.000000000001,0.05],
   ['rank','LoRA rank',1,32],['seed','Random seed',0,2147483647]
@@ -75,7 +75,9 @@ function Studio(){
       <Checks data={data} model={job.model} state={checks} apply={apply}/>
       <button disabled={!manifest} onClick={()=>navigate('Training')}>Configure training →</button></div>
     </article></div>
-    {reward&&tab==='RL'&&<Rewards config={reward} change={configure} reference={data.rows[0].completion}
+    {reward&&tab==='RL'&&<Rewards config={reward} change={configure} rows={data.rows} reasoning={setup.reasoning}
+      examples={{'label-v1':{name:'Sentiment',rows:setup.spec.rows},'choice-v1':{name:'Multiple choice',rows:setup.quiz},'answer-v1':{name:'Word problem',rows:setup.stories}}}
+      load={d=>apply(d.name?{...d,duplicates:0}:{...data,rows:d.rows})}
       start={()=>{/* Qwen writes one digit per token */const c=qwen&&setup.counting.reward?{...setup.counting,model:QWEN,reward:{...setup.counting.reward,tokens:8}}:setup.counting;set(c);configure(c.reward);apply({name:'Counting',rows:c.rows,duplicates:0});navigate('Training')}}
       use={async()=>{
         const next:Spec={...withModel(job,qwen||imported?job.model:'distilgpt2'),objective:'grpo',method:'lora',reward}

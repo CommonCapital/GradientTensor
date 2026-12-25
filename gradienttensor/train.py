@@ -111,9 +111,10 @@ def train(db, job):
     limit = min(base.config.max_position_embeddings,512)
     data = {k:[encode(tok,r,limit,spec.model,spec.objective) for r in rows]
             for k,rows in splits.items()}
-    if spec.reward and any(n+spec.reward.tokens>512 for rows in data.values() for _,_,n in rows):
-        raise ValueError('Prompt plus rollout exceeds 512 tokens')
-    checked = checks.recorded(spec.rows,data,limit,spec.reward.tokens if spec.reward else None)
+    if spec.reward and any(n+spec.reward.tokens>limit for rows in data.values() for _,_,n in rows):
+        raise ValueError(f'Prompt plus rollout exceeds {limit} tokens')
+    checked = checks.recorded(spec.rows,data,limit,spec.reward.tokens if spec.reward else None,
+                              bool(spec.reward) and spec.reward.template=='answer-v1')
     gpt2 = base.config.model_type=='gpt2'
     lora = spec.lora()
     model = get_peft_model(base,LoraConfig(task_type='CAUSAL_LM',r=spec.rank,
@@ -128,6 +129,8 @@ def train(db, job):
     def tensor(x):
         return torch.tensor([x],device=device)
 
+    correct = evaluation.matcher(spec.reward)
+
     @torch.no_grad()
     def evaluate(net, split='validation', limit=None):
         net.eval()
@@ -138,7 +141,7 @@ def train(db, job):
                 pad_token_id=tok.eos_token_id,eos_token_id=tok.eos_token_id,
                 max_new_tokens=min(checked['budget'],base.config.max_position_embeddings-n),do_sample=False)
             predictions.append(tok.decode(output[0,n:],skip_special_tokens=True))
-        matches = sum(p.strip()==row.completion for p,row in zip(predictions,splits[split]))
+        matches = sum(correct(p,row.completion) for p,row in zip(predictions,splits[split]))
         return dict(loss=sum(losses)/len(losses),predictions=predictions,correct=matches,
                     accuracy=matches/len(losses))
 
@@ -211,7 +214,7 @@ def train(db, job):
     after = evaluate(model)
     test_after = evaluate(model,"test")
     track(spec.steps,after)
-    comparison={k:evaluation.compare(a['predictions'],b['predictions'],splits[k])
+    comparison={k:evaluation.compare(a['predictions'],b['predictions'],splits[k],spec.reward)
                 for k,a,b in (('validation',before,after),('test',test_before,test_after))}
     export = folder/'adapter'
     model.save_pretrained(export)

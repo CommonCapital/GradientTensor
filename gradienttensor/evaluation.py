@@ -2,6 +2,7 @@
 import math
 
 from .core import transcript
+from .rewards import Reward, score
 
 PROGRESS_ROWS = 50   # Validation examples scored during training, so checks stay cheap on large datasets.
 PROGRESS_EVERY = 25  # Same cadence as checkpoints.
@@ -34,10 +35,23 @@ def interval(correct,n,z=1.96):
     return dict(correct=correct,n=n,low=max(0.,centre-half),high=min(1.,centre+half))
 
 
-def compare(before,after,rows):
+def matcher(reward):
+    """(prediction, reference) -> correct. Worked answers are judged by their final number; the rest must match exactly."""
+    config=Reward(**reward) if isinstance(reward,dict) else reward
+    if config and config.template=='answer-v1':
+        return lambda text,reference:score(config,reference,text)['correctness']==1
+    return lambda text,reference:text.strip()==reference.strip()
+
+
+def metric(report):
+    return 'final answer' if (report.get('reward') or {}).get('template')=='answer-v1' else 'exact match'
+
+
+def compare(before,after,rows,reward=None):
     """Per-example comparison. before/after are prediction lists in the same order as rows."""
-    was=[p.strip()==r.completion for p,r in zip(before,rows,strict=True)]
-    now=[p.strip()==r.completion for p,r in zip(after,rows,strict=True)]
+    correct=matcher(reward)
+    was=[correct(p,r.completion) for p,r in zip(before,rows,strict=True)]
+    now=[correct(p,r.completion) for p,r in zip(after,rows,strict=True)]
     regressed=[i for i,(a,b) in enumerate(zip(was,now)) if a and not b]
     answers={p.strip() for p in after}
     return dict(before=interval(sum(was),len(rows)),after=interval(sum(now),len(rows)),
@@ -71,7 +85,7 @@ def warnings(report,test):
     before,after=test['before'],test['after']
     n=after['n']
     if after['correct']<before['correct']:
-        notes.append(f'Test exact match fell from {before["correct"]}/{n} to {after["correct"]}/{n}.')
+        notes.append(f'Test {metric(report)} fell from {before["correct"]}/{n} to {after["correct"]}/{n}.')
     if test['regressed']:
         notes.append(f'The base model answered {examples(len(test["regressed"]))} correctly that the trained model now gets wrong.')
     if test['collapsed']:
@@ -86,6 +100,8 @@ def warnings(report,test):
         notes.append(f'Only {examples(n)}. Treat the score as a rough check.')
     if after['correct']!=before['correct'] and after['low']<=before['high'] and before['low']<=after['high']:
         notes.append('The uncertainty ranges overlap, so the change may be chance.')
+    if (report.get('reward') or {}).get('template')=='answer-v1':
+        return notes  # The loss is on the reference text, which says nothing about reasoning before the answer.
     if report['after']['loss']>report['before']['loss']:
         notes.append('Validation loss is higher than before training.')
     points=report.get('progress') or []

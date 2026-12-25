@@ -14,14 +14,15 @@ export function useChecks(job:Spec|undefined):State{
   const [error,warn]=useState('')
   const [version,bump]=useState(0)
   const tokens=job?.objective==='grpo'?job.reward?.tokens??null:null
+  const final=job?.objective==='grpo'&&job.reward?.template==='answer-v1'
   useEffect(()=>{
     if(!job)return
     let live=true
     set(undefined);warn('')
-    api<Report>('checks',{rows:job.rows,model:job.model,objective:job.objective,tokens})
+    api<Report>('checks',{rows:job.rows,model:job.model,objective:job.objective,tokens,final})
       .then(r=>{if(live)set(r)}).catch(e=>{if(live)warn(String(e))})
     return ()=>{live=false}
-  },[job?.rows,job?.model,job?.objective,tokens,version])
+  },[job?.rows,job?.model,job?.objective,tokens,final,version])
   return {report,error,again:()=>bump(x=>x+1)}
 }
 
