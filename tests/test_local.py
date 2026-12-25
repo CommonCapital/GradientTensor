@@ -174,6 +174,32 @@ def test_grpo(tmp_path,monkeypatch):
     assert history.read(job)['report']['changed']
 
 
+def test_import_is_the_first_thing_done(tmp_path,monkeypatch):
+    fresh=tmp_path/'new'/'home'
+    for module in (store,models):
+        monkeypatch.setattr(module,'ROOT',fresh)
+    assert (fresh/'models'/models.register(llama(tmp_path/'plain'))).is_dir()
+
+
+def test_model_code_loads_on_a_real_device(tmp_path):
+    """Some installations (Kaggle's) fail if model code is first imported while the meta device is active."""
+    import subprocess
+    import sys
+    script="""
+import sys, torch
+class Watch:
+    def find_spec(self,name,path=None,target=None):
+        if name.startswith('transformers.models.') and '.modeling_' in name:
+            print(name.rsplit('.',1)[1],torch.empty(0).device)
+sys.meta_path.insert(0,Watch())
+from gradienttensor.models import register
+register(sys.argv[1])
+"""
+    out=subprocess.run([sys.executable,'-c',script,str(llama(tmp_path/'plain'))],capture_output=True,text=True,
+                       env={**os.environ,'GT_HOME':str(tmp_path/'home')},check=True).stdout
+    assert 'modeling_llama cpu' in out and 'meta' not in out
+
+
 def test_changed_import_is_refused(tmp_path):
     model=models.register(llama(tmp_path/'plain'))
     config=local.folder(model)/'config.json'
@@ -188,7 +214,9 @@ def test_api(tmp_path,monkeypatch):
     client=TestClient(cli.application('test'),headers={'Authorization':'Bearer test'})
     monkeypatch.setenv('GT_HOME',str(tmp_path))
     source=llama(tmp_path/'friendly name')
-    model=client.post('/api/models',json=dict(path=str(source))).json()['id']
+    answer=client.post('/api/models',json=dict(path=str(source)))
+    assert answer.status_code==200,answer.text
+    model=answer.json()['id']
     setup=client.get('/api/setup').json()
     assert model in setup['models'] and setup['names']=={model:'friendly name'}
     assert client.post('/api/memory',json=dict(model=model,rows=[r.model_dump() for r in single()])).json()['planned_bytes']>0

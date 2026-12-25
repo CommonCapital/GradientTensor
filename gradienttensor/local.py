@@ -177,10 +177,12 @@ def supports_chat(path, tok):
 def check_weights(path):
     """Compare tensor names and shapes with the architecture, without loading the weights."""
     import torch
-    from transformers import AutoConfig, AutoModelForCausalLM
+    from transformers import AutoConfig, LlamaForCausalLM, Qwen2ForCausalLM
     config = AutoConfig.from_pretrained(path,local_files_only=True,trust_remote_code=False)
+    # Chosen before entering the meta device: importing model code inside it fails on some installations.
+    architecture = dict(llama=LlamaForCausalLM,qwen2=Qwen2ForCausalLM)[config.model_type]
     with torch.device('meta'):
-        model = AutoModelForCausalLM.from_config(config)
+        model = architecture(config)
     wanted = {k:tuple(v.shape) for k,v in model.state_dict().items()}
     found = {k:v for k,v in header(path/'model.safetensors').items() if not k.endswith('rotary_emb.inv_freq')}
     if config.tie_word_embeddings and 'lm_head.weight' not in found:
@@ -207,11 +209,11 @@ def import_folder(source):
             if path.stat().st_size>(WEIGHTS if name=='model.safetensors' else TEXT_FILE):
                 raise ValueError(f'{name} is too large')
             files[name] = path
+    models = store.ROOT/'models'
+    models.mkdir(parents=True,exist_ok=True)
     size = sum(p.stat().st_size for p in files.values())
     if shutil.disk_usage(store.ROOT).free<size+1_000_000_000:
         raise ValueError(f'Not enough disk space. Importing needs {(size+1_000_000_000)/1e9:.1f} GB free')
-    models = store.ROOT/'models'
-    models.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=store.ROOT) as tmp:
         path = Path(tmp)/'model'
         path.mkdir()
