@@ -10,6 +10,9 @@ ANSWER_TOKENS = 12   # Shortest generation limit when scoring supervised runs, a
 ANSWER_CAP = 64      # Longest one. Exact match says little about longer answers, and scoring them is slow.
 
 
+LONG_ANSWER = 16     # From this limit on, an answer without an end was probably cut off.
+
+
 def answer_limit(answers,rollout=None):
     """Tokens generated per answer when scoring. answers: token counts of the held-out references.
 
@@ -70,6 +73,16 @@ def compare(before,after,rows,reward=None):
                        before=before[i].strip(),after=after[i].strip()) for i in regressed[:5]])
 
 
+def cut_off(report):
+    """Test answers that stopped at the token limit, as (before, after), or None if unknown or meaningless.
+
+    With a limit of a few tokens a complete answer often ends without an end token, so nothing is reported.
+    """
+    limit=(report.get('data') or {}).get('budget') or 0
+    found=report['test_before'].get('cut'),report['test_after'].get('cut')
+    return None if limit<LONG_ANSWER or None in found else found
+
+
 def summarize(report):
     """Summary for any saved report. Reports from older versions lack per-example references."""
     saved=(report.get('comparison') or {}).get('test')
@@ -125,6 +138,12 @@ def warnings(report,test):
         if now['format']-was['format']>=.2 and now['correctness']-was['correctness']<.1:
             notes.append(f'Well-formed answers went from {was["format"]:.0%} to {now["format"]:.0%}, but correct ones only from '
                          f'{was["correctness"]:.0%} to {now["correctness"]:.0%}. The model mostly learned the format.')
+    cut=cut_off(report)
+    if cut and cut[1]>=.1*n:
+        notes.append(f'{cut[1]} of {examples(n)} were cut off at {data["budget"]} tokens after training.'
+                     +(' A higher reward token limit may show better scores.' if report.get('reward') else ''))
+    if cut and report.get('reward') and cut[0]-cut[1]>=.1*n and after['correct']>before['correct']:
+        notes.append(f'Cut-off answers fell from {cut[0]} to {cut[1]}, so part of the gain may come from shorter answers rather than better ones.')
     if n<30:
         notes.append(f'Only {examples(n)}. Treat the score as a rough check.')
     if after['correct']!=before['correct'] and verdict(test)['result']=='unclear':

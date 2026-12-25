@@ -133,7 +133,7 @@ def export(key,target,precision='base',download=False):
                          +('' if precision=='float32' else 'Use float32 precision for a closer copy.'))
         elif result['same_as_run']<result['recorded'] and entry['method']!='qlora':
             notes.append(f'{result["recorded"]-result["same_as_run"]} of {result["recorded"]} answers differ from those recorded in training, '
-                         'although base plus adapter gives the same answers here. Other hardware or package versions can cause this.')
+                         'although base plus adapter gives the same answers here. Other hardware, package versions or batch sizes can cause this.')
         if entry['method']=='qlora':
             notes.append('The adapter was trained on a 4-bit base and merged into the full-precision one, so answers can differ from the run. Check it on your own prompts.')
         info=dict(precision=result['dtype'],checks={k:result[k] for k in ('prompts','same_as_adapter','same_as_run','recorded','largest_logit_change')},

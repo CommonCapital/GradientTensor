@@ -11,6 +11,7 @@ class Metrics(BaseModel):
     loss: float
     accuracy: float = Field(ge=0,le=1)
     predictions: list[str] = Field(max_length=500)
+    cut: int | None = Field(default=None,ge=0)  # Answers that reached the token limit. Missing in older reports.
 
 
 class Range(BaseModel):

@@ -3,7 +3,7 @@
 Cards travel with shared adapters, so they never contain dataset examples or generated text.
 """
 from .core import QWEN, chat
-from .evaluation import metric, summarize
+from .evaluation import cut_off, metric, summarize
 
 NAMES={'demo':'Tiny GPT-2 (random fixture)','distilgpt2':'DistilGPT2','smollm2':'SmolLM2-135M',QWEN:'Qwen2.5-0.5B Instruct'}
 LICENSES={'distilgpt2':'Apache-2.0','smollm2':'Apache-2.0',QWEN:'Apache-2.0'}
@@ -94,6 +94,9 @@ def render(report,merged=None):
         rows = ''.join(f'| {label} | {scored["before"][k]:.0%} | {scored["after"][k]:.0%} |\n' for k,label in
                        (('correctness','Correct by the reward'),('format','Well formed')))
         out[-1:-1] = rows.splitlines()
+    cut = cut_off(report)
+    if cut:
+        out[-1:-1] = [f'| Test answers cut off at {report["data"]["budget"]} tokens | {cut[0]}/{test["before"]["n"]} | {cut[1]}/{test["after"]["n"]} |']
     if test['regressed'] is not None:
         out+=[f'Compared with the base model, {len(test["improved"])} test answers became correct and {len(test["regressed"])} became wrong.','']
     if summary['warnings']:

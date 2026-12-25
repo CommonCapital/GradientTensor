@@ -349,6 +349,7 @@ def summary(run,saved,examples=0):
         reward_scores={k:dict(correctness=[round(v[t]['correctness'],3) for t in ('before','after')],
                               format=[round(v[t]['format'],3) for t in ('before','after')],n=v['n'])
                        for k,v in (r.get('reward_scores') or {}).items()} or None,
+        cut_off=(lambda c:c and dict(before=c[0],after=c[1],tokens=r['data']['budget']))(evaluation.cut_off(r)),
         validation_loss=[round(r['before']['loss'],4),round(r['after']['loss'],4)],
         progress=[[p['step'],round(p['loss'],4),round(p['accuracy'],3)] for p in s['progress']],
         warnings=s['warnings'],adapter_reload_verified=r['reload_verified'],hardware=r['hardware'],seconds=round(r['seconds']),

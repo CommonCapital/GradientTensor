@@ -5,6 +5,7 @@ from . import devices, checkpoints, checks, evaluation, card
 import time
 from importlib.metadata import version
 
+from .answers import Writer
 from .core import QWEN, Spec, digest, imported
 from .memory import estimate
 from .models import smollm, qwen, local_decoder, place, saved, render, demo, fingerprint, load
@@ -130,19 +131,20 @@ def train(db, job):
         return torch.tensor([x],device=device)
 
     correct = evaluation.matcher(spec.reward)
+    writer = Writer(device,tok.eos_token_id,checked['budget'],base.config.max_position_embeddings)
+
+    def written(net, rows):
+        found = writer(net,[ids[:n] for ids,_,n in rows])
+        return [tok.decode(ids,skip_special_tokens=True) for ids,_ in found], sum(cut for _,cut in found)
 
     @torch.no_grad()
     def evaluate(net, split='validation', limit=None):
         net.eval()
-        losses, predictions = [], []
-        for ids, labels, n in data[split][:limit]:
-            losses.append(net(tensor(ids),labels=tensor(labels)).loss.item())
-            output = net.generate(tensor(ids[:n]),attention_mask=tensor([1]*n),
-                pad_token_id=tok.eos_token_id,eos_token_id=tok.eos_token_id,
-                max_new_tokens=min(checked['budget'],base.config.max_position_embeddings-n),do_sample=False)
-            predictions.append(tok.decode(output[0,n:],skip_special_tokens=True))
+        rows = data[split][:limit]
+        losses = [net(tensor(ids),labels=tensor(labels)).loss.item() for ids,labels,_ in rows]
+        predictions, cut = written(net,rows)
         matches = sum(correct(p,row.completion) for p,row in zip(predictions,splits[split]))
-        return dict(loss=sum(losses)/len(losses),predictions=predictions,correct=matches,
+        return dict(loss=sum(losses)/len(losses),predictions=predictions,cut=cut,correct=matches,
                     accuracy=matches/len(losses))
 
     with db:
@@ -234,7 +236,12 @@ def train(db, job):
         for ids,_,n in data['validation']:
             inputs = tensor(ids[:n])
             torch.testing.assert_close(model(inputs).logits,restored(inputs).logits,atol=1e-4,rtol=1e-4)
-    if evaluate(restored)['predictions'] != after['predictions']:
+    size = writer.size
+    expected_answers = after['predictions']
+    reloaded = written(restored,data['validation'])[0]
+    if writer.size != size:  # Two models in memory left room only for smaller batches: compare like with like.
+        expected_answers = written(model,data['validation'])[0]
+    if reloaded != expected_answers:
         raise RuntimeError('Export reload mismatch')
     sample_memory()
     report = dict(data=checked,comparison=comparison,progress=progress,counts={k:len(v) for k,v in splits.items()},

@@ -20,11 +20,13 @@ First alpha. Interfaces and file formats can still change.
 - GRPO reports show held-out correctness and format before and after, and warn when mostly the format improved.
 - Command line with JSON output for the whole workflow: check, train, wait, report, compare, ask, resume and export, here or on Kaggle.
 - Guide for AI agents (`gradienttensor guide`, AGENTS.md and a Claude skill). Kaggle uploads from the command line need `--accept-upload`.
+- Reports count test answers cut off at the token limit and warn when that may explain a score.
 - Export of a complete model with the adapter merged in, from the adapter library or with `gradienttensor merge`, checked against the adapter before it is saved.
 - Apache-2.0 licence, pinned dependency versions and automated tests.
 
 ### Changed
 
+- Held-out answers are written in batches of up to 16 instead of one at a time, so scoring is several times faster. An answer can occasionally differ from earlier versions through rounding.
 - The warning that a score change may be chance now uses an exact sign test on the examples whose result changed, not overlapping ranges.
 - Prompts and answers may have up to 4,096 characters each (was 1,024), and CSV or JSONL files up to 20 MB (was 6 MB). The model's token limit still applies.
 

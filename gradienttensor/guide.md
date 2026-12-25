@@ -65,7 +65,7 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 - Before training, test the reward: `gradienttensor score job.json --candidate "good" --candidate "bad"`.
 - GRPO learns only when answers in a group score differently. Look at `rollouts.no_signal` in `status` and `report`. If nearly all updates have no signal, cancel and change the task, reward or temperature.
 - `reward_scores` in the report shows held-out correctness and format before and after. If mostly format rose, the model learned the format, not the task. Say so.
-- Read some answers for ones that stop in the middle: they hit `tokens`. A rising score can then mean shorter answers, not better reasoning.
+- `cut_off` in the report counts test answers that hit `tokens` before they ended, before and after training. If it falls while the score rises, part of the gain may be shorter answers, not better reasoning. If it stays high, raise `tokens`.
 - Ask the base model first (`score` some of its answers, or a run with few steps). If it is already right on most prompts, use harder ones: there is nothing left to learn.
 
 ## Read results honestly
@@ -93,4 +93,4 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 | Kaggle run `failed` | `recover RUN`, then `resume RUN --total STEPS --accept-upload` |
 | Kaggle refuses or rate limits | Wait 15 minutes. Do not retry in a loop: the first submission may exist |
 
-Kaggle runs queue for up to 20 minutes. Small ones then take 5 to 15 minutes; GRPO with long answers takes 40 minutes or more on a T4, even with few steps: 50 steps of 8 answers with up to 256 tokens took 42 minutes with 400 examples, because every held-out answer is also written one at a time, before and after training. Start one, do other work, and call `wait RUN --timeout 3600` in the background.
+Kaggle runs queue for up to 20 minutes. Small ones then take 5 to 15 minutes; GRPO with long answers takes longer: 50 steps of 8 answers with up to 256 tokens, plus scoring 80 held-out examples, took 15 minutes on a T4. Start one, do other work, and call `wait RUN --timeout 3600` in the background.
