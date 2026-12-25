@@ -1,5 +1,5 @@
 import {History} from './History'
-import {api,save} from './client'
+import {api,modelRef,save} from './client'
 import {mib} from './Memory'
 import {useState} from 'react'
 
@@ -37,7 +37,7 @@ export function Results(){
     </label>
     {error&&<p role="alert">{error}</p>}
     {!r?<p>Completed local and directly submitted Kaggle runs appear here. You can also import a notebook report manually.</p>:<>
-      <small>{r.model} · {r.steps} STEPS · {r.hardware}</small>
+      <small>{modelRef(r.model)} · {r.steps} STEPS · {r.hardware}</small>
       {typeof r.parent_job==='string'&&typeof r.resumed_from==='number'&&<p>Continued from {r.parent_job.slice(0,7)} at step {r.resumed_from}. The chart and runtime cover this continuation.</p>}
       {typeof r.method==='string'&&<p>{r.method.toUpperCase()} · {rl?'GRPO':'SFT'}</p>}
       {typeof r.mps_sampled_bytes==='number'&&<p>Highest sampled Metal tensor allocation · {mib(r.mps_sampled_bytes)}</p>}

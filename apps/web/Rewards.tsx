@@ -35,7 +35,7 @@ export function Rewards({config,change,start,use,reference}:{config:Reward,chang
     {([['correctness','Correctness weight',.001,10],['format','Format weight',0,10],['group','Responses per prompt',2,8],['tokens','Generation tokens',math?1:4,32],['temperature','Temperature',.051,2]] as const).map(([k,name,min,max])=>
       <label key={k}>{name}<input type="number" required min={min} max={max} step={k==='tokens'||k==='group'?1:'any'} value={Number.isNaN(config[k])?'':config[k]} onChange={e=>change({...config,[k]:e.target.valueAsNumber})}/></label>)}
     </div></form>
-    <p>Applying uses LoRA with Qwen2.5 if it is selected, otherwise DistilGPT2, and keeps the current learning rate. GRPO samples one group per update without a KL penalty.</p>
+    <p>Applying uses LoRA with the selected Qwen2.5 or imported Llama or Qwen2 model, otherwise DistilGPT2, and keeps the current learning rate. GRPO samples one group per update without a KL penalty.</p>
     <button onClick={()=>{if((document.getElementById('reward') as HTMLFormElement).reportValidity())use()}}>Use GRPO with active dataset →</button>
     <button className="secondary" onClick={start}>Load counting preset · replaces settings and data</button>
   </section><section><small>LIVE PREVIEW</small><h2>Score a response</h2>

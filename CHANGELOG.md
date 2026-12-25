@@ -12,6 +12,7 @@ First alpha. Interfaces and file formats can still change.
 - Checkpoint resume for SFT and GRPO, and recovery of crashed Kaggle runs.
 - Model card in every adapter export, uncertainty ranges, result warnings and validation checks during training.
 - Dataset checks for near-duplicates, held-out examples that match training prompts, token lengths and answers too long to score.
+- Import of Llama-style and Qwen2 models from a folder, in the studio or with `gradienttensor import-model`, for LoRA, QLoRA, GRPO and the playground.
 - Parquet import, and conversations with several turns for Qwen2.5 in training, scoring, data checks and the playground.
 - Option to skip records that cannot be used when importing, with the reasons listed.
 - Settings for LoRA alpha, dropout, adapted layers and gradient accumulation. Jobs that do not use them are unchanged, so existing checkpoints still resume.

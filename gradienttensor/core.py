@@ -5,6 +5,7 @@ from pydantic import model_serializer, model_validator
 import hashlib
 import json
 import random
+import re
 import unicodedata
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -20,9 +21,27 @@ GPT2_LAYERS = ('c_attn','attn.c_proj','mlp.c_fc','mlp.c_proj')
 LLAMA_LAYERS = ('q_proj','k_proj','v_proj','o_proj','gate_proj','up_proj','down_proj')
 
 
+# Models imported from disk (local.py). The ID says what they can do, so a job can be checked without the files.
+IMPORTED = r'(?:llama|qwen2)(?:-chat)?-[a-f0-9]{64}'
+
+
+def imported(model):
+    return bool(re.fullmatch(IMPORTED,model))
+
+
+def decoder(model):
+    """Llama-style layers: SmolLM2, Qwen2.5 and imported models. Every other model is a GPT-2."""
+    return model in QUANTIZABLE or imported(model)
+
+
+def chat(model):
+    """Models that receive prompts through a chat template and accept conversations."""
+    return model==QWEN or (imported(model) and '-chat-' in model)
+
+
 def layers(model):
-    """(available, default) LoRA target modules. Every model except SmolLM2 and Qwen2.5 is a GPT-2."""
-    if model in QUANTIZABLE:
+    """(available, default) LoRA target modules."""
+    if decoder(model):
         return LLAMA_LAYERS,('q_proj','v_proj')
     return GPT2_LAYERS,('c_attn',)
 
@@ -118,16 +137,16 @@ class Spec(Strict):
 
     @model_validator(mode='after')
     def check_objective(self):
-        if self.method=='qlora' and (self.model not in QUANTIZABLE or self.objective!='sft'):
-            raise ValueError('QLoRA requires SmolLM2 or Qwen2.5 and supervised fine-tuning')
-        if self.model!=QWEN and any(r.history for r in self.rows):
-            raise ValueError('Conversations need a chat model. Choose Qwen2.5-0.5B Instruct.')
+        if self.method=='qlora' and (not decoder(self.model) or self.objective!='sft'):
+            raise ValueError('QLoRA requires SmolLM2, Qwen2.5 or an imported Llama or Qwen2 model, and supervised fine-tuning')
+        if not chat(self.model) and any(r.history for r in self.rows):
+            raise ValueError('Conversations need a chat model, such as Qwen2.5-0.5B Instruct.')
         if self.objective=='sft':
             if self.reward is not None:
                 raise ValueError('Rewards require GRPO')
         else:
-            if self.reward is None or self.model not in REINFORCE:
-                raise ValueError('GRPO requires DistilGPT2 or Qwen2.5 and a reward configuration')
+            if self.reward is None or not (self.model in REINFORCE or imported(self.model)):
+                raise ValueError('GRPO requires DistilGPT2, Qwen2.5 or an imported Llama or Qwen2 model, and a reward configuration')
             for i,row in enumerate(self.rows,1):
                 try:
                     parse(row.completion,self.reward.template)
@@ -135,7 +154,7 @@ class Spec(Strict):
                     raise ValueError(f'Reference {i}: {exc}') from exc
         return self
 
-    model: str = Field(default='demo', pattern=r'^(demo|distilgpt2|smollm2|qwen2\.5-0\.5b|[a-f0-9]{64}|'+PIN+r')$')
+    model: str = Field(default='demo', pattern=r'^(demo|distilgpt2|smollm2|qwen2\.5-0\.5b|[a-f0-9]{64}|'+IMPORTED+'|'+PIN+r')$')
     steps: int = Field(default=40, ge=1, le=1000)
     lr: float = Field(default=.003, gt=0, le=.05)
     rank: int = Field(default=4, ge=1, le=32)

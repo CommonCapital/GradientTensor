@@ -159,7 +159,7 @@ def notebook(spec):
     import base64
     from pathlib import Path
     if not spec.model.startswith('hf:') and spec.model not in BUILTIN:
-        raise ValueError('Local snapshots require manual attachment in Kaggle.')
+        raise ValueError('Imported models are not uploaded. Attach the model folder yourself in the standalone Kaggle notebook.')
     template = json.loads(TEMPLATE.read_text())
     encoded = base64.b64encode(spec.model_dump_json().encode()).decode()
     cell = next(c for c in template['cells'] if 'job_file = None\n' in c['source'])

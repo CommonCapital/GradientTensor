@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from .core import QWEN, TEXT, Strict, Turn, alternating
+from .core import TEXT, Strict, Turn, alternating, chat
 from .rewards import Reward, parse, score
 
 ID = '^[a-f0-9]{32}$'
@@ -68,8 +68,8 @@ def verify(folder,expected):
 
 
 def check_history(items,model):
-    if model!=QWEN and any(item.history for item in items):
-        raise ValueError('Prompts with earlier messages need an adapter for a chat model (Qwen2.5)')
+    if not chat(model) and any(item.history for item in items):
+        raise ValueError('Prompts with earlier messages need an adapter for a chat model, such as Qwen2.5')
 
 
 def check_references(items,reward):

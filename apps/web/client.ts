@@ -42,4 +42,12 @@ export function save(text:string,name:string,type='text/plain'){
 
 export const QWEN='qwen2.5-0.5b'
 const names:Record<string,string>={smollm2:'SmolLM2-135M',demo:'Tiny GPT-2',distilgpt2:'DistilGPT2',[QWEN]:'Qwen2.5-0.5B Instruct'}
-export const modelName=(m:string)=>names[m]??(m.startsWith('hf:')?m.slice(3).split('@')[0]:m.slice(0,16))
+/** Names of models imported from disk, whose IDs are hashes. */
+export const nameModels=(imported:Record<string,string>)=>{Object.assign(names,imported)}
+export const modelName=(m:string)=>names[m]??(m.startsWith('hf:')?m.slice(3).split('@')[0]:isImported(m)?'Imported '+m.slice(0,-56):m.slice(0,16))
+// The same rules as imported(), decoder() and chat() in gradienttensor/core.py, which checks every job.
+export const isImported=(m:string)=>/^(llama|qwen2)(-chat)?-[a-f0-9]{64}$/.test(m)
+/** Name plus the start of the hash, because two imports can share a folder name. Other IDs stay as they are. */
+export const modelRef=(m:string)=>isImported(m)?`${modelName(m)} (${m.slice(-64,-56)})`:m
+export const isDecoder=(m:string)=>m==='smollm2'||m===QWEN||isImported(m)
+export const isChat=(m:string)=>m===QWEN||isImported(m)&&m.includes('-chat-')

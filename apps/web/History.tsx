@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {api,QWEN} from './client'
+import {api,isDecoder,modelRef} from './client'
 import {mib} from './Memory'
 import type {Result} from './Results'
 
@@ -33,13 +33,13 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
     if(second&&second!==key)api<Result>('history/'+second).then(x=>{if(active)compare(x)}).catch(e=>warn(String(e)))
     return ()=>{active=false}
   },[second,key])
-  const options=(exclude='')=>items.filter(i=>i.id!==exclude).map(i=><option key={i.id} value={i.id}>{i.model.split('@')[0]} · {i.method} · {i.objective} · {i.id.slice(0,7)} · {i.created} UTC</option>)
+  const options=(exclude='')=>items.filter(i=>i.id!==exclude).map(i=><option key={i.id} value={i.id}>{modelRef(i.model).split('@')[0]} · {i.method} · {i.objective} · {i.id.slice(0,7)} · {i.created} UTC</option>)
   const a=result?.report,b=other?.report
   // Supervised reports from before the limit was recorded always used 12 tokens.
   const scoring=(r:Result['report'])=>r.data?.budget??(r.objective==='grpo'?undefined:12)
   // Reports from before these settings existed used twice the rank, no dropout and one example per update.
   const lora=(r:Result['report'])=>{const s=r.settings;return s?.rank?`${s.rank} / ${s.alpha??2*s.rank} / ${s.dropout??0}`:'—'}
-  const layers=(r:Result['report'])=>!r.settings?'—':(r.settings.targets??(['smollm2',QWEN].includes(r.model)?['q_proj','v_proj']:['c_attn'])).join(', ')
+  const layers=(r:Result['report'])=>!r.settings?'—':(r.settings.targets??(isDecoder(r.model)?['q_proj','v_proj']:['c_attn'])).join(', ')
   return <section><h2>Experiment history</h2>
     <p>{items.length} saved runs · saved in local SQLite, including generated text.</p>
     {error&&<p role="alert">{error}</p>}
@@ -51,7 +51,7 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
       {scoring(a)!==undefined&&scoring(b)!==undefined&&scoring(a)!==scoring(b)&&<p role="status">Different answer limits when scoring. Test match may differ for that reason alone.</p>}
       <table><thead><tr><th>Metric</th><th>{a.job.slice(0,7)}</th><th>{b.job.slice(0,7)}</th></tr></thead>
       <tbody>{[
-        ['Model',a.model,b.model],['Update',a.method,b.method],['Objective',a.objective,b.objective],
+        ['Model',modelRef(a.model),modelRef(b.model)],['Update',a.method,b.method],['Objective',a.objective,b.objective],
         ['Steps',a.steps,b.steps],['Hardware',a.hardware,b.hardware],
         ['Seconds',a.seconds.toFixed(1),b.seconds.toFixed(1)],
         ['Peak GPU',a.peak_bytes?mib(a.peak_bytes):'—',b.peak_bytes?mib(b.peak_bytes):'—'],

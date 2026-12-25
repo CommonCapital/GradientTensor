@@ -1,28 +1,35 @@
 import argparse
 import csv
 from .devices import Device
-from . import card, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
+from . import local, card, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
 from .memory import estimate
 from .rewards import Preview, score
 from .core import counting
 import json
+import re
 import secrets
 import sqlite3
 import subprocess
 import sys
 import threading
 import uuid
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import Response
+from pydantic import Field
 from .playground import Request
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .core import BUILTIN, Spec, fixture, sentiment, unique_rows
+from .core import BUILTIN, IMPORTED, Spec, Strict, fixture, sentiment, unique_rows, chat
 from .store import ROOT, connect, finish, recover_abandoned
+
+
+class ModelFolder(Strict):
+    path: str = Field(min_length=1,max_length=1000)
 
 
 def submit(spec):
@@ -110,7 +117,26 @@ def application(token):
 
     @app.get('/api/setup')
     def setup():
-        return dict(counting=counting(),spec=sentiment(),demo=fixture(),models=list(BUILTIN)+[p.name for p in (ROOT/'models').glob('*')])
+        return dict(counting=counting(),spec=sentiment(),demo=fixture(),models=list(BUILTIN)+sorted(p.name for p in (ROOT/'models').glob('*') if re.fullmatch('[a-f0-9]{64}|'+IMPORTED,p.name)),
+                    names={k:v['name'] for k,v in local.info().items()})
+
+    @app.post('/api/models')
+    def import_model(source: ModelFolder):
+        """Runs in its own process, because the server never loads a training backend."""
+        path=Path(source.path).expanduser()
+        if not path.is_absolute() or not path.is_dir():
+            raise HTTPException(422,'Enter the full path of a folder on this computer')
+        try:
+            proc=subprocess.run([sys.executable,'-m','gradienttensor.cli','import-model',str(path)],
+                                capture_output=True,text=True,timeout=1800,env=execution.environment(True,True))
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(422,'The import took too long') from exc
+        lines=proc.stdout.strip().splitlines()
+        if proc.returncode or not lines:
+            message=next((l[7:] for l in reversed(proc.stderr.splitlines()) if l.startswith('Error: ')),
+                         'The model could not be imported. Check that PyTorch and transformers are installed.')
+            raise HTTPException(422,message)
+        return dict(id=lines[-1])
 
     @app.post('/api/history')
     def remember(result: history.Result):
@@ -333,7 +359,14 @@ def main():
     args = parser.parse_args()
     if args.action=='import-model':
         from .models import register
-        print(register(args.path))
+        try:
+            key=register(args.path)
+        except (OSError,ValueError,KeyError,ImportError) as exc:
+            sys.exit(f'Error: {exc}')
+        name=local.info().get(key,{}).get('name','GPT-2 model')
+        prompts='chat format, conversations supported' if chat(key) else 'plain text prompts'
+        print(f'Imported {name} · {prompts}. Model ID:',file=sys.stderr)
+        print(key)
     elif args.action=='demo':
         from .train import run
         job = submit(fixture())

@@ -26,7 +26,7 @@ def render(report):
     test=summary['test']
     rl=report.get('objective','sft')=='grpo'
     method='QLoRA' if report.get('method')=='qlora' else 'LoRA'
-    name=clean(NAMES.get(model) or source.get('repo') or model)
+    name=clean(NAMES.get(model) or source.get('repo') or source.get('name') or model)
     repo=clean(source['repo']) if source.get('repo') else None
     revision=clean(source.get('revision') or source.get('sha') or '')
     license=clean(LICENSES.get(model) or source.get('license') or 'not recorded')

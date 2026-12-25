@@ -51,7 +51,7 @@ export function Data({apply,samples}:{apply:(d:Dataset)=>void,samples:Dataset[]}
         <option value="chat">Conversations in one column</option><option value="pair">Prompt and completion columns</option></select></label>}
       {messages?<><label>Conversation<select aria-label="Conversation" value={messages} onChange={e=>converse(e.target.value)}>
         {file.chat.map(c=><option key={c}>{c}</option>)}</select></label>
-        <p>Each conversation is one example. Training uses every assistant reply. Scoring uses the last one, with the earlier messages as context. Conversations with several turns or a system message need Qwen2.5.</p></>:
+        <p>Each conversation is one example. Training uses every assistant reply. Scoring uses the last one, with the earlier messages as context. Conversations with several turns or a system message need a chat model, such as Qwen2.5.</p></>:
       <div className="grid">{['Prompt','Completion'].map((label,i)=>
         <label key={label}>{label}<select value={i?completion:prompt} onChange={e=>(i?answer:question)(e.target.value)}>
         {file.columns.map(c=><option key={c}>{c}</option>)}</select></label>)}</div>}

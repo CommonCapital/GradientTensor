@@ -5,9 +5,9 @@ from . import devices, checkpoints, checks, evaluation, card
 import time
 from importlib.metadata import version
 
-from .core import QWEN, Spec, digest
+from .core import QWEN, Spec, digest, imported
 from .memory import estimate
-from .models import smollm, qwen, saved, render, demo, fingerprint, load
+from .models import smollm, qwen, local_decoder, place, saved, render, demo, fingerprint, load
 from .store import ROOT, connect, event, finish, worker_lock
 
 
@@ -79,7 +79,7 @@ def train(db, job):
             raise ValueError('Resume requires the original device type')
         if checkpoints.signature(parent,spec,device)!=expected:
             raise ValueError('Parent base, split or training packages changed')
-        shutil.copytree(parent/'base',folder/'base')
+        shutil.copytree(parent/'base',folder/'base',copy_function=place)
         if (parent/'source.json').exists():
             shutil.copyfile(parent/'source.json',folder/'source.json')
         base,tok=saved(folder,spec.model,quant)
@@ -87,6 +87,8 @@ def train(db, job):
         base,tok = smollm(folder,quant)
     elif spec.model==QWEN:
         base,tok = qwen(folder,quant)
+    elif imported(spec.model):
+        base,tok = local_decoder(folder,spec.model,quant)
     elif spec.model.startswith('hf:'):
         from .models import hub_model
         base,tok = hub_model(folder,spec.model)
@@ -213,6 +215,11 @@ def train(db, job):
                 for k,a,b in (('validation',before,after),('test',test_before,test_after))}
     export = folder/'adapter'
     model.save_pretrained(export)
+    if imported(spec.model):
+        # PEFT records where the base was loaded from: a private path on this machine.
+        config = json.loads((export/'adapter_config.json').read_text())
+        config['base_model_name_or_path'] = json.loads((folder/'source.json').read_text())['name']
+        (export/'adapter_config.json').write_text(json.dumps(config,indent=2,sort_keys=True))
     tok.save_pretrained(export)
     train_peak = torch.cuda.max_memory_allocated() if device=='cuda' else None
     fresh, tokenizer = saved(folder,spec.model,quant)

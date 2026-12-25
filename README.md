@@ -21,6 +21,7 @@ Open the printed link and run the commands from the repository root. For a first
 | Qwen2.5-0.5B Instruct | Yes | Yes | Yes |
 | SmolLM2-135M | Yes | Yes | No |
 | DistilGPT2 | Yes | No | Yes |
+| Imported Llama-style and Qwen2 models | Yes | Yes | Yes |
 | Public or local GPT-2 snapshots | Yes | No | No |
 
 Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows is untested.
@@ -42,6 +43,19 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 - **Validation during training** scores up to 50 validation examples (fewer, but at least 10, when answers are long) at the start, every 25 steps and at the end. These greedy checks use no random numbers, so they do not change training or exact resume. They add time, mostly for long runs.
 - **Model card**: every export includes a README.md with the base model and its licence, settings, results with ranges, warnings and limits. It contains no training examples or generated text. You can also download it from Results, including for older reports. Add the data's source and licence, and one for your adapter, before sharing.
 
+### Import a local model
+
+In **Models → Import from this computer**, enter the full path of a model folder, or run `gradienttensor import-model DIRECTORY`. This needs the full installation, not only the lightweight studio. A folder inside the Hugging Face cache (`…/snapshots/<revision>`) works as it is.
+
+- **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2) and `qwen2` (Qwen2 and Qwen2.5), plus GPT-2. Other types, such as Qwen3, Mistral and Gemma, are refused.
+- **Files:** config.json, tokenizer.json and one model.safetensors up to 5 GB with 16-bit or 32-bit weights. Weights split into several files, quantized weights and models with custom code are refused.
+- **Chat format:** the import tests whether the model's own chat template can be used for training. If it can, prompts use it and conversations are supported. If not, prompts are sent as plain text; the Models page says which applies.
+- **Checks:** tensor names and shapes must match config.json. The ID contains a hash of every file, and training stops if a file changed.
+- **Disk:** the import makes one copy in `GT_HOME/models`. LoRA runs share it instead of copying it again where the file system allows. To remove an import, delete its folder there; finished runs keep working.
+- **Memory:** weights are computed in FP32, and the reload check briefly needs two copies. A model with 1 billion parameters needs about 8 GB plus workspace. See the estimate in Training.
+- **Kaggle:** the studio never uploads imported weights. To train there, save job.json, attach the model folder to the standalone notebook, and set `job_file` and `model_directory`.
+- **Licence:** check the model's licence yourself. The exported card says it is not recorded.
+
 ### Data formats
 
 | Format | Limit | Notes |
@@ -55,7 +69,7 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 - Each conversation is one example, so its turns never end up in different splits. Its last assistant reply is the answer to score, and everything before it is context.
 - Supervised training learns from every assistant reply. Validation loss covers all of them, and exact match covers only the last. GRPO generates and rewards only the last reply.
 - Messages must alternate between user and assistant and end with an assistant reply. One system message may come first. Tool calls, images and other roles are not supported.
-- Conversations with earlier messages or a system message need Qwen2.5, because the other models have no chat format. A conversation with just one question and one answer works with every model.
+- Conversations with earlier messages or a system message need a model with a chat format: Qwen2.5 or a suitable imported model. A conversation with just one question and one answer works with every model.
 - The whole conversation must fit the 512-token limit. The data check shows how many do not; long conversations are not shortened automatically.
 
 **Skip records that cannot be used** leaves out records with missing text, unsupported messages or a second, different answer to the same prompt, and lists the first reasons. Without it, the import stops at the first problem.
@@ -96,7 +110,7 @@ Install training dependencies in the server environment with `python -m pip inst
 
 An explicit device selection fails if the device is unavailable. The worker records the device in run events and in report.json. For Metal the worker disables optional CPU fallback, saves the MPS random generator state with the checkpoint and samples tensor memory around training and reload. The reported highest sample can miss temporary allocations. It excludes other users of unified memory. See PyTorch's [MPS memory counter](https://docs.pytorch.org/docs/stable/generated/torch.mps.current_allocated_memory.html) and [generator state](https://docs.pytorch.org/docs/stable/generated/torch.mps.get_rng_state.html) for details. CUDA budget estimates are hidden for CPU and Metal.
 
-Select **This computer**, choose compute and click **Start local training**. Offline mode is enabled initially. Choose Tiny GPT-2, a registered snapshot or a cached model. For the first download of a pretrained model, uncheck Offline. Training data stays on the studio host. Runs write to GT_HOME/runs, including checkpoints, base and adapter. Local cancellation is cooperative. Keep the server running. Choosing This computer in a remotely hosted studio runs on its server host.
+Select **This computer**, choose compute and click **Start local training**. Offline mode is enabled initially. Choose Tiny GPT-2, an imported model or a cached model. For the first download of a pretrained model, uncheck Offline. Training data stays on the studio host. Runs write to GT_HOME/runs, including checkpoints, base and adapter. Local cancellation is cooperative. Keep the server running. Choosing This computer in a remotely hosted studio runs on its server host.
 
 ### Kaggle
 
@@ -115,7 +129,7 @@ A proposed command-line tool and Python library for scripted and remote training
 
 Run `python3 scripts/package.py` after Python changes. For remote studio checks, review the files selected by scripts/studio_ci.py, then run `python3 scripts/studio_ci.py` and submit .lab/studio-ci privately using your own Kaggle account metadata. The generated check installs Node, runs Python API tests, builds the frontend and checks the browser workflow with Playwright. Select Kaggle to keep training off the studio host.
 
-For trusted GPT-2 snapshots only, install the full package with `python -m pip install -e '.[dev]'` on the compute host. Run `gradienttensor import-model DIRECTORY` with config.json, tokenizer.json, special_tokens_map.json containing eos_token, and one model.safetensors under 600 MB. Use the printed ID as the job model and attach the same directory on Kaggle. Only tokenizer.json and EOS settings are loaded. Full snapshots are copied for provenance. Allow space for copies and memory for validation reload.
+GPT-2 folders can be imported too. They need config.json, tokenizer.json, special_tokens_map.json containing eos_token, and one model.safetensors under 600 MB. See [Import a local model](#import-a-local-model).
 
 ## Scope
 

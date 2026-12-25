@@ -39,9 +39,9 @@ job_file = None
 spec = Spec.model_validate_json(Path(job_file).read_text()) if job_file else sentiment()
 if not spec.model.startswith('hf:') and spec.model not in BUILTIN:
     from gradienttensor.models import register
-    model_directory = None  # Set to your attached GPT-2 snapshot directory.
+    model_directory = None  # Set to your attached model directory.
     if not model_directory or register(model_directory) != spec.model:
-        raise ValueError('Attach the matching GPT-2 snapshot and set model_directory')
+        raise ValueError('Attach the matching model folder and set model_directory')
 job = submit(spec)
 worker = subprocess.run([sys.executable,'-m','gradienttensor.train',job])
 folder = Path(os.environ['GT_HOME'])/'runs'/job

@@ -1,15 +1,20 @@
+import hashlib
 import json
 import os
 import shutil
 import tempfile
 from pathlib import Path
 
-from .core import QWEN, digest
+from . import local
+from .core import QWEN, chat, digest, imported
 from .store import ROOT
 
 
 def fingerprint(path):
-    return {p.name: digest(p.read_bytes()) for p in sorted(path.iterdir()) if p.is_file()}
+    def sha256(p):
+        with p.open('rb') as stream:
+            return hashlib.file_digest(stream,'sha256').hexdigest()
+    return {p.name: sha256(p) for p in sorted(path.iterdir()) if p.is_file()}
 
 
 QWEN_REPO = 'Qwen/Qwen2.5-0.5B-Instruct'
@@ -69,6 +74,16 @@ def load(path):
 
 
 def register(source):
+    """Import a model folder and return its ID. The architecture decides which checks apply."""
+    config = local.regular(source,'config.json')
+    if config is None or config.stat().st_size>1_000_000:
+        raise ValueError('Choose a folder with config.json, tokenizer.json and model.safetensors')
+    if json.loads(config.read_text()).get('model_type')!='gpt2':
+        return local.import_folder(source)
+    return register_gpt2(source)
+
+
+def register_gpt2(source):
     folder = ROOT/'models'
     folder.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -82,7 +97,7 @@ def register(source):
                 raise ValueError(f'Missing, linked or oversized file: {name}')
             shutil.copyfile(src,path/name)
         if json.loads((path/'config.json').read_text())['model_type'] != 'gpt2':
-            raise ValueError('Only GPT-2 supported')
+            raise ValueError('Expected a GPT-2 model')
         load(path)
         key = digest(json.dumps(fingerprint(path)).encode())
         if not (folder/key).exists():
@@ -153,9 +168,33 @@ def qwen_snapshot():
 
 
 def qwen(folder, quantized, reload=False):
-    """Pinned Qwen2.5-0.5B-Instruct.
+    """Pinned Qwen2.5-0.5B-Instruct."""
+    model,tok=decoder(folder,quantized,reload,qwen_snapshot,QWEN_FILES,dict(repo=QWEN_REPO,revision=QWEN_REVISION))
+    if not tok.chat_template:
+        raise ValueError('Missing chat template')
+    # Exported adapters name the public base, not a folder on this machine.
+    model.name_or_path=model.config._name_or_path=QWEN_REPO
+    return model,tok
 
-    LoRA runs keep the published files unchanged in <run>/base (BF16, half the size of an FP32 copy)
+
+def local_decoder(folder, model, quantized, reload=False):
+    """A Llama-style or Qwen2 model imported from disk. Its name replaces the local path in exported adapters."""
+    source=dict(name=local.info().get(model,{}).get('name','Imported model'),family=model.split('-')[0],chat=chat(model))
+    return decoder(folder,quantized,reload,lambda:local.verify(model),local.REQUIRED+local.OPTIONAL,source)
+
+
+def place(source, target):
+    """Imported and published weights never change, so runs share one copy on disk where possible."""
+    try:
+        os.link(source,target)
+    except OSError:
+        shutil.copyfile(source,target)
+
+
+def decoder(folder, quantized, reload, locate, files, source):
+    """Load a model for training from the folder locate() returns, or from a run directory.
+
+    LoRA runs keep the original files unchanged in <run>/base (BF16, half the size of an FP32 copy)
     and always load from there, so fresh, resumed and reloaded models take the same path.
     QLoRA runs store the quantized base instead, as for SmolLM2.
     """
@@ -170,29 +209,27 @@ def qwen(folder, quantized, reload=False):
             raise ValueError('QLoRA requires CUDA. Select a Kaggle GPU accelerator.')
         options['device_map']={'':0}
     if not reload:
-        path=qwen_snapshot()
+        path=Path(locate())
         if quantized:
             options['quantization_config']=BitsAndBytesConfig(
                 load_in_4bit=True,bnb_4bit_quant_type='nf4',
                 bnb_4bit_compute_dtype=torch.float16,bnb_4bit_use_double_quant=True)
         else:
             base.mkdir()
-            for name in QWEN_FILES:
+            for name in files:
                 if (path/name).is_file():
-                    shutil.copyfile(path/name,base/name)
+                    place((path/name).resolve(),base/name)
             path=base
-        (folder/'source.json').write_text(json.dumps(dict(repo=QWEN_REPO,revision=QWEN_REVISION)))
+        (folder/'source.json').write_text(json.dumps(source))
     model=AutoModelForCausalLM.from_pretrained(path,local_files_only=True,**options,
         use_safetensors=True,trust_remote_code=False,dtype=torch.float32)
     tok=AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
-    if len(tok)>model.config.vocab_size or not tok.chat_template:
-        raise ValueError('Incompatible tokenizer or missing chat template')
+    if len(tok)>model.config.vocab_size or tok.eos_token_id is None:
+        raise ValueError('Incompatible tokenizer')
     # The published defaults (repetition penalty 1.1, top-k 20, temperature 0.7) would silently apply to
     # greedy evaluation and GRPO rollouts. Callers set every decoding option themselves.
     model.generation_config=GenerationConfig(bos_token_id=model.config.bos_token_id,
-        eos_token_id=tok.eos_token_id,pad_token_id=tok.pad_token_id)
-    # Exported adapters name the public base, not a folder on this machine.
-    model.name_or_path=model.config._name_or_path=QWEN_REPO
+        eos_token_id=tok.eos_token_id,pad_token_id=tok.eos_token_id if tok.pad_token_id is None else tok.pad_token_id)
     if quantized:
         from peft import prepare_model_for_kbit_training
         if not getattr(model,'is_loaded_in_4bit',False):
@@ -207,16 +244,21 @@ def saved(folder, model, quantized=False):
         return qwen(folder,quantized,reload=True)
     if model=='smollm2':
         return smollm(folder,quantized,reload=True)
+    if imported(model):
+        return local_decoder(folder,model,quantized,reload=True)
     return load(folder/'base')
 
 
 def render(tok, model, objective, text, history=()):
     """Exact text the model sees before its answer. Training, evaluation and the playground share it."""
-    if model==QWEN:
+    if chat(model):
         messages=[dict(role=t.role,content=t.content) for t in history]+[dict(role='user',content=text)]
-        return tok.apply_chat_template(messages,tokenize=False,add_generation_prompt=True)
+        options=dict(date_string=local.DATE) if imported(model) else {}
+        return tok.apply_chat_template(messages,tokenize=False,add_generation_prompt=True,**options)
     if history:
         raise ValueError('Conversations need a chat model')
+    if imported(model):
+        text=local.leading_bos(tok)+text
     return text if objective=='grpo' else text+'\n'
 
 

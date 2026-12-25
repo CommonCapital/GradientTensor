@@ -20,7 +20,8 @@ from . import store
 from .core import Pair, Spec, Strict, split_indices, transcript, unique_rows
 from .evaluation import answer_limit
 from .models import PINS, qwen_text
-from .core import QWEN
+from . import local
+from .core import QWEN, chat, imported
 
 SIMILAR = .75              # Weighted Jaccard overlap at which two prompts count as near-duplicates.
 WORK = 100_000_000         # Token comparisons before the search stops and reports a partial result.
@@ -220,7 +221,7 @@ def fetch(model):
 
 def measure(check):
     """Token lengths as the training worker will see them, or why they are unavailable."""
-    if check.model!=QWEN and any(r.history for r in check.rows):
+    if not chat(check.model) and any(r.history for r in check.rows):
         return dict(status='chat')
     if check.model=='demo':
         # The fixture tokenizer has one token per UTF-8 byte.
@@ -237,9 +238,15 @@ def measure(check):
         count=lambda texts:[len(e.ids) for e in reader.encode_batch(texts,add_special_tokens=False)]
         limit=512
         if not pinned(check.model):
-            limit=min(limit,json.loads((path.parent/'config.json').read_text())['n_positions'])
+            config=json.loads((path.parent/'config.json').read_text())
+            limit=min(limit,config.get('n_positions') or config['max_position_embeddings'])
     if check.model==QWEN:
         texts=[qwen_text(r.prompt,r.history) for r in check.rows]
+    elif imported(check.model):
+        try:
+            texts=local.token_texts(check.model,check.rows,check.objective)
+        except ImportError:
+            return dict(status='library')
     else:
         texts=[r.prompt+('' if check.objective=='grpo' else '\n') for r in check.rows]
     size=lengths(count(texts),count([r.completion for r in check.rows]),

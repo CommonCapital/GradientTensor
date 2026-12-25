@@ -1,6 +1,5 @@
-import {QWEN,type Spec} from './client'
+import {isDecoder as llama,type Spec} from './client'
 
-const llama=(model:string)=>model==='smollm2'||model===QWEN
 // Same order and defaults as layers() in gradienttensor/core.py, which checks every job.
 const parts=(model:string):[string,string][]=>llama(model)?
   [['q_proj','Query'],['k_proj','Key'],['v_proj','Value'],['o_proj','Attention output'],['gate_proj','MLP gate'],['up_proj','MLP input'],['down_proj','MLP output']]:

@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {api,download,modelName as short,QWEN,transcript,type Turn} from './client'
+import {api,download,modelName as short,isChat,transcript,type Turn} from './client'
 
 type Kind='local'|'kaggle'|'imported'
 export type Adapter={id:string,job:string,kind:Kind,ref:string|null,created:string,model:string,method:string,
@@ -54,7 +54,7 @@ export function Playground(){
   const remote=first?.kind==='kaggle'
   const noBase=first?.kind==='imported'&&!chosen.some(a=>a.kind==='local')&&!first.base_run
   const filled=prompts.filter(p=>p.text.trim())
-  const mismatch=!!first&&first.model!==QWEN&&filled.some(p=>p.history?.length)
+  const mismatch=!!first&&!isChat(first.model)&&filled.some(p=>p.history?.length)
   const waiting=!!busy||pending(session)
 
   function refresh(){
@@ -123,7 +123,7 @@ export function Playground(){
           <small>{where(a.kind)} · {a.steps} steps{a.rank?` · r${a.rank}`:''} · held-out {pct(a.test_before)} → {pct(a.test_after)}{reason?' · '+reason:''}</small></span>
         </label>})}</div>}
       {noBase&&<p role="alert">This imported adapter needs a local run trained from the same base weights.</p>}
-      {mismatch&&<p role="alert">Prompts with earlier messages need a Qwen2.5 adapter. Remove those messages or select one.</p>}
+      {mismatch&&<p role="alert">Prompts with earlier messages need an adapter for a chat model. Remove those messages or select one.</p>}
       <h3>Prompts <small>{filled.length}/20</small></h3>
       {prompts.map((p,i)=><div key={i} className="prompt">
         {!!p.history?.length&&<details><summary>{p.history.length} earlier message{p.history.length===1?'':'s'} sent with this prompt</summary>
