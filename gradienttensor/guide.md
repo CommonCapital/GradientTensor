@@ -11,7 +11,8 @@ gradienttensor check my-run/job.json --fetch-tokenizer
 gradienttensor train my-run/job.json --on local    # returns a run ID at once
 gradienttensor wait RUN                            # up to 100 s, then done: false; repeat it
 gradienttensor report RUN --examples 5
-gradienttensor export RUN -o adapter.zip
+gradienttensor export RUN -o adapter.zip           # small, needs the base model
+gradienttensor merge RUN -o my-model               # complete model folder, as large as the base
 ```
 
 A run ID can be shortened to its first characters. Runs belong to the workspace: `GT_HOME`, or `.lab` in the current folder. Keep using the same one. `gradienttensor serve` shows the same runs to a person in a browser.
@@ -63,7 +64,9 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 
 - Before training, test the reward: `gradienttensor score job.json --candidate "good" --candidate "bad"`.
 - GRPO learns only when answers in a group score differently. Look at `rollouts.no_signal` in `status` and `report`. If nearly all updates have no signal, cancel and change the task, reward or temperature.
-- Rising `well_formed` with flat `correctness` means the model learned the format, not the task. Say so.
+- `reward_scores` in the report shows held-out correctness and format before and after. If mostly format rose, the model learned the format, not the task. Say so.
+- Read some answers for ones that stop in the middle: they hit `tokens`. A rising score can then mean shorter answers, not better reasoning.
+- Ask the base model first (`score` some of its answers, or a run with few steps). If it is already right on most prompts, use harder ones: there is nothing left to learn.
 
 ## Read results honestly
 
@@ -71,6 +74,14 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 - Pass on every entry in `warnings`.
 - Choose settings with `gradienttensor compare RUN RUN`, which ranks on validation data. Look at the test score once, for the final choice. Picking by test score makes it meaningless.
 - `ask RUN --held-out` shows real answers next to the base model's. Read some before you claim success: the base may be right in another format.
+
+## Export a complete model
+
+`merge` adds the adapter to the original base weights and saves an ordinary Transformers folder. It then reloads that folder and compares its answers with base plus adapter.
+
+- `checks.same_as_adapter` should equal `checks.prompts`. If not, repeat with `--precision float32` (about twice the size for most models).
+- On `needs_download`, ask the user, then add `--download`.
+- After QLoRA, answers can differ from the run, because training used a 4-bit base. Pass on that warning.
 
 ## When something fails
 
@@ -82,4 +93,4 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 | Kaggle run `failed` | `recover RUN`, then `resume RUN --total STEPS --accept-upload` |
 | Kaggle refuses or rate limits | Wait 15 minutes. Do not retry in a loop: the first submission may exist |
 
-Kaggle runs queue for up to 20 minutes, and small ones then take 5 to 15. Start one, do other work, and call `wait RUN --timeout 900` in the background.
+Kaggle runs queue for up to 20 minutes. Small ones then take 5 to 15 minutes; GRPO with long answers takes 40 minutes or more on a T4, even with few steps: 50 steps of 8 answers with up to 256 tokens took 42 minutes with 400 examples, because every held-out answer is also written one at a time, before and after training. Start one, do other work, and call `wait RUN --timeout 3600` in the background.

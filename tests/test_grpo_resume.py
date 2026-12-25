@@ -72,6 +72,44 @@ def test_grpo_resume_matches_uninterrupted(tmp_path,stop,total):
     assert total in report['checkpoint_steps']
 
 
+def test_one_gpu_unless_the_checkpoint_used_more(tmp_path):
+    from gradienttensor.grpo import gpus
+    def saved(size):
+        (tmp_path/'trainer_state.json').write_text(json.dumps(dict(train_batch_size=size)))
+        return tmp_path
+    assert gpus(0,8)==0 and gpus(1,8)==1 and gpus(2,8)==1
+    assert gpus(2,8,saved(8))==1 and gpus(0,8,saved(8))==0
+    # Runs from before this rule had one group per GPU, and resuming must not change that.
+    assert gpus(2,8,saved(16))==2
+    for available in (0,1,4):
+        with pytest.raises(ValueError,match='trained with 2 GPUs'):
+            gpus(available,8,saved(16))
+
+
+def test_trainer_gets_one_group_per_update(tmp_path,monkeypatch):
+    """The setting must reach TRL, which otherwise counts every visible GPU."""
+    import trl
+    seen=[]
+    class Stop(Exception):
+        pass
+    class Args(trl.GRPOConfig):
+        def __post_init__(self):
+            self._n_gpu=2  # What the trainer finds on Kaggle's T4 option.
+    def build(self,*a,args=None,**k):
+        seen.append((args.n_gpu,args.train_batch_size))
+        raise Stop
+    monkeypatch.setattr(trl,'GRPOConfig',Args)
+    monkeypatch.setattr(trl.GRPOTrainer,'__init__',build)
+    from gradienttensor import grpo
+    class Tok:
+        pad_token=eos_token='x'
+    job=spec(2)
+    monkeypatch.setattr(grpo,'render',lambda *a:'p')
+    with pytest.raises(Stop):
+        grpo.optimize(None,Tok(),job,job.rows,tmp_path,None,'j',dict(device='cuda'))
+    assert seen==[(1,4)]
+
+
 def test_grpo_checkpoint_integrity_and_cancel(tmp_path,monkeypatch):
     from gradienttensor import grpo
     root=tmp_path/'runs'

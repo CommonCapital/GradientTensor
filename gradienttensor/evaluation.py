@@ -47,6 +47,14 @@ def metric(report):
     return 'final answer' if (report.get('reward') or {}).get('template')=='answer-v1' else 'exact match'
 
 
+def reward_scores(before,after,rows,reward):
+    """Mean reward parts on held-out answers, so learning the format is not mistaken for learning the task."""
+    def mean(predictions):
+        parts=[score(reward,r.completion,p) for p,r in zip(predictions,rows,strict=True)]
+        return {k:sum(x[k] for x in parts)/len(parts) for k in ('correctness','format')}
+    return dict(n=len(rows),before=mean(before),after=mean(after))
+
+
 def compare(before,after,rows,reward=None):
     """Per-example comparison. before/after are prediction lists in the same order as rows."""
     correct=matcher(reward)
@@ -111,6 +119,12 @@ def warnings(report,test):
     if data and data['unreachable']['test']:
         notes.append(f'{data["unreachable"]["test"]} of {examples(n)} have an answer longer than the {data["budget"]} tokens '
                      'generated for scoring, so they cannot match.')
+    scored=(report.get('reward_scores') or {}).get('test')
+    if scored:
+        was,now=scored['before'],scored['after']
+        if now['format']-was['format']>=.2 and now['correctness']-was['correctness']<.1:
+            notes.append(f'Well-formed answers went from {was["format"]:.0%} to {now["format"]:.0%}, but correct ones only from '
+                         f'{was["correctness"]:.0%} to {now["correctness"]:.0%}. The model mostly learned the format.')
     if n<30:
         notes.append(f'Only {examples(n)}. Treat the score as a rough check.')
     if after['correct']!=before['correct'] and verdict(test)['result']=='unclear':

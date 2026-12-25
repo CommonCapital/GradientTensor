@@ -19,7 +19,7 @@ jobs:
           - name: services
             tests: tests/test_pipeline.py tests/test_recovery.py tests/test_evaluation.py tests/test_checks.py tests/test_settings.py tests/test_chat.py tests/test_commands.py
           - name: training
-            tests: tests/test_qwen.py tests/test_grpo_resume.py tests/test_playground.py tests/test_local.py tests/test_rewards.py
+            tests: tests/test_qwen.py tests/test_grpo_resume.py tests/test_playground.py tests/test_local.py tests/test_rewards.py tests/test_merge.py
     name: python (${{ matrix.name }})
     env:
       USE_TF: '0'

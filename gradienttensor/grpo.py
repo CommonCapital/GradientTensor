@@ -4,6 +4,7 @@ Checkpoints use TRL's own format (adapter, optimizer, scheduler, RNG and trainer
 with a GradientTensor manifest once TRL has finished writing them. Resume goes through TRL's
 resume_from_checkpoint after the parent checkpoint has been verified.
 """
+import json
 import math
 from pathlib import Path
 from .rewards import score
@@ -11,6 +12,22 @@ from . import checkpoints
 from .models import render
 from .evaluation import PROGRESS_EVERY
 from .store import event
+
+
+def gpus(available,group,source=None):
+    """GPUs to train on. The trainer would use every visible one and give each its own prompt group, so a
+    machine with two GPUs (Kaggle's T4 option) would quietly train on two groups per update.
+
+    Checkpoints written while it did that continue the same way: another number of groups would change
+    the prompt order and the updates.
+    """
+    saved=1
+    if source:
+        size=json.loads((Path(source)/'trainer_state.json').read_text()).get('train_batch_size') or group
+        saved=size//group
+    if saved>1 and saved!=available:
+        raise ValueError(f'This checkpoint was trained with {saved} GPUs and can only continue with {saved}. Start the run again to use one.')
+    return min(available,saved)
 
 
 def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None):
@@ -85,6 +102,7 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None)
         seed=spec.seed,logging_steps=1,report_to='none',save_steps=min(25,spec.steps),
         save_total_limit=2,gradient_checkpointing=False,bf16=False,fp16=False,
         dataloader_pin_memory=device=='cuda',use_cpu=device!='cuda')
+    args._n_gpu=gpus(args.n_gpu,cfg.group,source)
     from trl.trainer.utils import RepeatSampler
 
     class EpochSampler(RepeatSampler):

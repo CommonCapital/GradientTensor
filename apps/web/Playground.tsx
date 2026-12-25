@@ -228,6 +228,18 @@ function Library({items,ready,refresh,warn,use}:{items:Adapter[],ready:boolean,r
     link.click();URL.revokeObjectURL(link.href)
     say(a.id,'ZIP verified against recorded hashes and downloaded');await refresh()
   }
+  async function mergeModel(a:Adapter,download=false):Promise<void>{
+    say(a.id,'Merging and checking answers. This can take a few minutes…')
+    try{
+      const r=await api<{needs_download?:string,folder:string,bytes:number,precision:string,warnings:string[],checks:{prompts:number,same_as_adapter:number}}>(`adapters/${a.id}/merge`,{download})
+      if(r.needs_download){
+        say(a.id,'')
+        if(confirm(r.needs_download+'. Download it from Hugging Face (up to 1 GB)? No data is sent.'))return mergeModel(a,true)
+        return
+      }
+      say(a.id,`Saved ${(r.bytes/1e6).toFixed(0)} MB (${r.precision}) in ${r.folder}. ${r.checks.same_as_adapter} of ${r.checks.prompts} answers match base plus adapter. ${r.warnings.join(' ')}`)
+    }catch(e){say(a.id,'');throw e}
+  }
   async function importZip(file:File){
     lock('import');warn('')
     try{
@@ -240,7 +252,7 @@ function Library({items,ready,refresh,warn,use}:{items:Adapter[],ready:boolean,r
   }
   return <article className="library">
     <section className="wide"><small>EXPORT · VERIFY · IMPORT</small><h2>Adapter library</h2>
-    <p>Adapters from completed local runs, synced Kaggle runs and imported GradientTensor ZIPs. IDs never change. Labels and notes are yours to edit. A ZIP holds adapter weights, tokenizer files and a manifest with the base fingerprint. It needs the matching original base to run.</p>
+    <p>Adapters from completed local runs, synced Kaggle runs and imported GradientTensor ZIPs. IDs never change. Labels and notes are yours to edit. A ZIP holds adapter weights, tokenizer files and a manifest with the base fingerprint. It needs the matching original base to run. A merged model is complete and needs nothing else, but is as large as the base.</p>
     <label>Import adapter ZIP<input type="file" accept=".zip,application/zip" disabled={!!busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)importZip(f)}}/></label>
     {busy==='import'&&<p role="status">Verifying archive…</p>}
     {!items.length&&<p>{ready?'No adapters yet.':'Loading…'}</p>}
@@ -260,12 +272,13 @@ function Library({items,ready,refresh,warn,use}:{items:Adapter[],ready:boolean,r
           <label>Label<input value={d.label} maxLength={80} placeholder="Display name" onChange={e=>draft({...drafts,[a.id]:{...d,label:e.target.value}})}/></label>
           <label>Notes<input value={d.notes} maxLength={1000} placeholder="What changed in this run" onChange={e=>draft({...drafts,[a.id]:{...d,notes:e.target.value}})}/></label>
         </div>
-        {status[a.id]&&<p role="status">{status[a.id]}</p>}
+        {status[a.id]&&<p role="status" style={{overflowWrap:'anywhere'}}>{status[a.id]}</p>}
         <div className="row">
           <button disabled={!!busy} onClick={()=>use(a.id)}>Compare</button>
           <button className="secondary" disabled={!!busy||!changed} onClick={()=>act(a.id,async()=>{
             await api('adapters/'+a.id,d,'PUT');await refresh();say(a.id,'Saved')})}>Save label</button>
           <button className="secondary" disabled={!!busy} onClick={()=>act(a.id,()=>exportZip(a))}>{busy===a.id?'Working…':'Download ZIP'}</button>
+          <button className="secondary" disabled={!!busy} onClick={()=>act(a.id,()=>mergeModel(a))}>Save merged model</button>
           <button className="secondary" disabled={!!busy} onClick={()=>act(a.id,async()=>{
             const r=await api<{ok:boolean,detail:string,files:number,base_checked:boolean}>(`adapters/${a.id}/verify`,{})
             say(a.id,(r.ok?'✓ ':'✗ ')+r.detail+(r.ok?` · ${r.files} adapter files${r.base_checked?' and base weights':''}`:''))})}>Verify files</button>

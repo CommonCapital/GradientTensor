@@ -346,6 +346,9 @@ def summary(run,saved,examples=0):
         verdict=evaluation.verdict(s['test']),metric=evaluation.metric(r),
         test=dict(before=side(s['test']['before']),after=side(s['test']['after']),
                   **({} if s['test']['improved'] is None else dict(improved=len(s['test']['improved']),got_worse=len(s['test']['regressed'])))),
+        reward_scores={k:dict(correctness=[round(v[t]['correctness'],3) for t in ('before','after')],
+                              format=[round(v[t]['format'],3) for t in ('before','after')],n=v['n'])
+                       for k,v in (r.get('reward_scores') or {}).items()} or None,
         validation_loss=[round(r['before']['loss'],4),round(r['after']['loss'],4)],
         progress=[[p['step'],round(p['loss'],4),round(p['accuracy'],3)] for p in s['progress']],
         warnings=s['warnings'],adapter_reload_verified=r['reload_verified'],hardware=r['hardware'],seconds=round(r['seconds']),
@@ -353,6 +356,10 @@ def summary(run,saved,examples=0):
     signal=rollouts(saved['events'])
     if signal:
         out['rollouts']=signal
+        per_update=max(e.get('rollouts',0) for e in saved['events'] if 'flat' in e)
+        groups=per_update//(r['reward']['group']*(settings.get('accumulation') or 1))
+        if groups>1:
+            out['warnings']=out['warnings']+[f'An older version trained this run on {groups} GPUs, so every step used {groups} prompt groups instead of one. no_signal counts steps where all of them were flat.']
     if examples:
         out['answers']=[dict(before=a[:500],after=b[:500]) for a,b in
                         zip(r['test_before']['predictions'][:examples],r['test_after']['predictions'][:examples])]
@@ -638,6 +645,16 @@ def export(args):
                 note='LoRA adapter with a model card. It needs its base model.')
 
 
+def merge(args):
+    from .merge import NeedsDownload, export as write
+    run,_=finished(args.run)
+    try:
+        found=write(run['report'],args.output,args.precision,args.download)
+    except NeedsDownload as exc:
+        raise Problem('needs_download',str(exc),'Repeat with --download to fetch it from Hugging Face (up to 1 GB). No data is sent') from exc
+    return dict(run=run['id'],**found)
+
+
 def guide(args):
     print((Path(__file__).parent/'guide.md').read_text(encoding='utf-8'))
 
@@ -773,6 +790,11 @@ def parser():
     p=add('export',export,'Save an adapter as a ZIP with its model card')
     p.add_argument('run')
     p.add_argument('-o','--output',required=True)
+    p=add('merge',merge,'Save base and adapter as one complete model folder')
+    p.add_argument('run')
+    p.add_argument('-o','--output',required=True,help='new folder')
+    p.add_argument('--precision',choices=('base','float32'),default='base',help='base keeps the precision of the base weights; float32 is exact but larger')
+    p.add_argument('--download',action='store_true',help='allow downloading the base model')
     add('serve',serve,'Open the studio in a browser')
     add('demo',demo,'Train the tiny test model in this process')
     return top

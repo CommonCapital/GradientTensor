@@ -133,6 +133,21 @@ def test_summary_names_the_metric():
     assert any('Test final answer fell' in n for n in notes) and not any('loss' in n for n in notes)
 
 
+def test_format_gain_is_not_called_learning():
+    rows=[Pair(prompt=str(i),completion=str(i)) for i in range(40)]
+    reward=Reward(template='answer-v1',tokens=64)
+    loose,neat=[f'It is {i}' for i in range(40)],[f'Answer: {i}' for i in range(40)]
+    scores=evaluation.reward_scores(loose,neat,rows,reward)
+    assert scores==dict(n=40,before=dict(correctness=1,format=0),after=dict(correctness=1,format=1))
+    side=lambda p:dict(loss=1.,accuracy=1.,predictions=p)
+    base=dict(reward=reward.model_dump(),before=side(loose),after=side(neat),test_before=side(loose),test_after=side(neat),
+              comparison=dict(test=evaluation.compare(loose,neat,rows,reward)))
+    notes=evaluation.summarize(dict(base,reward_scores=dict(test=scores)))['warnings']
+    assert any('mostly learned the format' in n for n in notes)
+    better=evaluation.reward_scores(['Answer: x']*40,neat,rows,reward)
+    assert not any('format' in n for n in evaluation.summarize(dict(base,reward_scores=dict(test=better)))['warnings'])
+
+
 def varied(monkeypatch):
     """A random model never earns a reward, so give its text arbitrary scores and test everything around them."""
     pytest.importorskip('trl')
@@ -161,7 +176,8 @@ def test_final_answer_run(tmp_path,monkeypatch):
     folder=tmp_path/'runs'/job
     report=json.loads((folder/'report.json').read_text())
     assert report['data']['budget']==16 and report['data']['unreachable']['test']==0
-    assert 'Test final answer' in card.render(report)
+    assert 'Test final answer' in card.render(report) and '| Well formed |' in card.render(report)
+    assert report['reward_scores']['test']['n']==1
     result=playground.from_run(folder,report,playground.Request(adapters=[job],tokens=16,
         items=[playground.Item(text=rows[0].prompt,reference=rows[0].completion)]))
     assert 'reward' in result['items'][0]['outputs'][job]

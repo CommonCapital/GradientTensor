@@ -1,6 +1,6 @@
 import csv
 from .devices import Device
-from . import local, card, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
+from . import local, card, merge, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
 from .memory import estimate
 from .rewards import Preview, score
 from .core import counting
@@ -122,6 +122,10 @@ def application(token):
     @app.post('/api/adapters/{key}/verify')
     def verify_adapter(key: str):
         return checked(play_service.check,key)
+
+    @app.post('/api/adapters/{key}/merge')
+    def merge_adapter(key: str,choice: merge.Choice):
+        return checked(merge.studio,key,choice)
 
     @app.delete('/api/adapters/{key}')
     def delete_adapter(key: str):

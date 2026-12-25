@@ -2,7 +2,7 @@
 
 Cards travel with shared adapters, so they never contain dataset examples or generated text.
 """
-from .core import QWEN
+from .core import QWEN, chat
 from .evaluation import metric, summarize
 
 NAMES={'demo':'Tiny GPT-2 (random fixture)','distilgpt2':'DistilGPT2','smollm2':'SmolLM2-135M',QWEN:'Qwen2.5-0.5B Instruct'}
@@ -18,7 +18,26 @@ def score(s):
     return f'{s["correct"]}/{s["n"]} ({100*s["low"]:.0f}–{100*s["high"]:.0f}%)'
 
 
-def render(report):
+def merged_lines(info):
+    """What a merged export is and how closely it was checked."""
+    c=info['checks']
+    out=[f'- Files: complete model. The LoRA adapter is merged into the base weights, stored as {clean(info["precision"])}. These are modified weights, not the published ones.',
+         f'- Merge check: {c["same_as_adapter"]} of {c["prompts"]} answers identical to base plus adapter'
+         +(f', {c["same_as_run"]} of {c["recorded"]} identical to those recorded in training' if c['recorded'] else '')+'.',
+         '- Default decoding is greedy. Sampling settings published with the base were left out, because no score here used them.']
+    return out+[f'- {clean(w)}' for w in info['warnings']]
+
+
+def brief(manifest,info):
+    """Card for a merged adapter that was imported without its run report."""
+    source=manifest.get('source') or {}
+    name=clean(NAMES.get(manifest['model']) or source.get('repo') or source.get('name') or manifest['model'])
+    return '\n'.join(['---','library_name: transformers','tags:','- gradienttensor','---','',f'# {name} · merged {clean(manifest["method"])} adapter','',
+        'Exported with GradientTensor from an imported adapter. Its training results are not available here.','',*merged_lines(info),
+        '- Check the licence of the base model and of the adapter before sharing.',''])
+
+
+def render(report,merged=None):
     model=report['model']
     source=report.get('source') or {}
     settings=report.get('settings') or {}
@@ -30,16 +49,16 @@ def render(report):
     repo=clean(source['repo']) if source.get('repo') else None
     revision=clean(source.get('revision') or source.get('sha') or '')
     license=clean(LICENSES.get(model) or source.get('license') or 'not recorded')
-    out=['---','library_name: peft']
+    out=['---','library_name: '+('transformers' if merged else 'peft')]
     if repo:
         out.append(f'base_model: "{repo}"')
-    out+=['tags:','- gradienttensor','- '+('grpo' if rl else 'sft'),'- lora','---','',
-        f'# {name} · {"GRPO" if rl else "supervised"} {method} adapter','',
+    out+=['tags:','- gradienttensor','- '+('grpo' if rl else 'sft'),'- '+('merged' if merged else 'lora'),'---','',
+        f'# {name} · {"GRPO" if rl else "supervised"} {method} {"model" if merged else "adapter"}','',
         'Trained with GradientTensor. This card was generated from the run report; nothing here was reviewed by a person.','',
         '## Model','',
         f'- Base: {name}'+(f' ({repo}'+(f' at {revision}' if revision else '')+')' if repo else ''),
-        f'- Base licence: {license}. It applies to the base model; choose and state a licence for this adapter before sharing it.',
-        f'- Files: LoRA adapter only. The base model is required.','','## Training','']
+        f'- Base licence: {license}. It applies to the base model; choose and state a licence for this {"model" if merged else "adapter"} before sharing it.',
+        *(merged_lines(merged) if merged else ['- Files: LoRA adapter only. The base model is required.']),'','## Training','']
     counts=report.get('counts')
     if counts:
         out.append(f'- Data: {counts["train"]} training, {counts["validation"]} validation and {counts["test"]} test examples. '
@@ -70,23 +89,29 @@ def render(report):
         '| | Before | After |','|---|---:|---:|',
         f'| Test {metric(report)} | {score(test["before"])} | {score(test["after"])} |',
         f'| Validation loss | {report["before"]["loss"]:.4f} | {report["after"]["loss"]:.4f} |','']
+    scored = (report.get('reward_scores') or {}).get('test')
+    if scored:
+        rows = ''.join(f'| {label} | {scored["before"][k]:.0%} | {scored["after"][k]:.0%} |\n' for k,label in
+                       (('correctness','Correct by the reward'),('format','Well formed')))
+        out[-1:-1] = rows.splitlines()
     if test['regressed'] is not None:
         out+=[f'Compared with the base model, {len(test["improved"])} test answers became correct and {len(test["regressed"])} became wrong.','']
     if summary['warnings']:
-        out+=['**Check before relying on this adapter:**','']+['- '+w for w in summary['warnings']]+['']
+        out+=['**Check before relying on it:**','']+['- '+w for w in summary['warnings']]+['']
     out+=['## Intended use and limits','',
         '- Intended for experiments on prompts like the training data. Other uses are untested.',
         '- Test and training examples come from one dataset, so scores do not show wider ability.',
         '- Not evaluated for safety, bias or harmful output. Human review is needed before any use that affects people.',
         '- Reload check: '+('the saved adapter reproduced the trained model.' if report.get('reload_verified') else 'not verified.'),'']
-    if repo:
+    if merged or repo:
         separator="tokenizer.apply_chat_template([dict(role='user',content='YOUR PROMPT')],tokenize=False,add_generation_prompt=True)" \
-            if model==QWEN else ("'YOUR PROMPT'" if rl else "'YOUR PROMPT'+'\\n'")
+            if chat(model) else ("'YOUR PROMPT'" if rl else "'YOUR PROMPT'+'\\n'")
         pin=f",revision='{revision}'" if revision else ''
-        out+=['## Use','','```python','from peft import PeftModel','from transformers import AutoModelForCausalLM, AutoTokenizer','',
+        load=[f"tokenizer=AutoTokenizer.from_pretrained('PATH_TO_THIS_FOLDER')","model=AutoModelForCausalLM.from_pretrained('PATH_TO_THIS_FOLDER')"] if merged else [
             f"tokenizer=AutoTokenizer.from_pretrained('{repo}'{pin})",
             f"base=AutoModelForCausalLM.from_pretrained('{repo}'{pin})",
-            "model=PeftModel.from_pretrained(base,'PATH_TO_THIS_FOLDER')",
+            "model=PeftModel.from_pretrained(base,'PATH_TO_THIS_FOLDER')"]
+        out+=['## Use','','```python',*([] if merged else ['from peft import PeftModel']),'from transformers import AutoModelForCausalLM, AutoTokenizer','',*load,
             f'text={separator}',
             "inputs=tokenizer(text,return_tensors='pt',add_special_tokens=False)",
             'print(tokenizer.decode(model.generate(**inputs,max_new_tokens=32,do_sample=False,repetition_penalty=1.0)[0]))','```','']

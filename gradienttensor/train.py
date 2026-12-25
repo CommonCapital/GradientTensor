@@ -254,6 +254,9 @@ def train(db, job):
         packages={k:version(k) for k in ['torch','transformers','peft']},
         base=fingerprint(folder/'base'),
         config_hash=digest((folder/'job.json').read_bytes()),reload_verified=True)
+    if spec.reward:
+        report['reward_scores'] = {k:evaluation.reward_scores(a['predictions'],b['predictions'],splits[k],spec.reward)
+            for k,a,b in (('validation',before,after),('test',test_before,test_after))}
     conversations = sum(bool(r.history) for r in spec.rows)
     if conversations:
         report['conversations'] = conversations
