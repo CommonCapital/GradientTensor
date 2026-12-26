@@ -1,4 +1,4 @@
-"""Import Llama-style and Qwen2 models from a folder on this computer.
+"""Import Llama-style, Qwen2 and Qwen3 models from a folder on this computer.
 
 The studio reads configuration, tensor headers and the chat template without a training backend. Only
 import_folder() needs torch and transformers. Nothing here runs code from the model folder.
@@ -15,7 +15,7 @@ from pathlib import Path
 from . import store
 from .core import chat, digest, imported
 
-FAMILIES = ('llama','qwen2')
+FAMILIES = ('llama','qwen2','qwen3')
 REQUIRED = ('config.json','model.safetensors','tokenizer.json')
 OPTIONAL = ('generation_config.json','tokenizer_config.json','special_tokens_map.json','chat_template.jinja','LICENSE')
 WEIGHTS = 5_000_000_000
@@ -78,7 +78,7 @@ def configuration(path):
     """Checked config.json. Limits keep a wrong or hostile file from allocating huge tensors."""
     c = json.loads((path/'config.json').read_text())
     if c.get('model_type') not in FAMILIES:
-        raise ValueError(f'Unsupported model type: {str(c.get("model_type"))[:40]}. Use a GPT-2, Llama-style or Qwen2 model')
+        raise ValueError(f'Unsupported model type: {str(c.get("model_type"))[:40]}. Use a GPT-2, Llama-style, Qwen2 or Qwen3 model')
     if c.get('auto_map') or c.get('quantization_config'):
         raise ValueError('Models with custom code or quantized weights are not supported')
     for key,limit in (('num_hidden_layers',80),('hidden_size',8192),('intermediate_size',65536),
@@ -96,6 +96,8 @@ def shape(path):
     heads = c['num_attention_heads']
     head = c.get('head_dim') or c['hidden_size']//heads
     tensors = header(path/'model.safetensors')
+    if c.get('tie_word_embeddings'):  # Some files store the shared output layer a second time.
+        tensors.pop('lm_head.weight',None)
     def count(s):
         n = 1
         for d in s:
@@ -134,7 +136,9 @@ def _compiled(path):
     env = ImmutableSandboxedEnvironment(trim_blocks=True,lstrip_blocks=True,extensions=['jinja2.ext.loopcontrols'])
     env.filters['tojson'] = lambda x,indent=None:json.dumps(x,ensure_ascii=False,indent=indent)
     env.globals['raise_exception'] = stop
-    return env.from_string(template(Path(path))),special_tokens(Path(path))
+    # As in models.render(), which passes this only to families that can think.
+    fixed = dict(enable_thinking=False) if configuration(Path(path))['model_type']=='qwen3' else {}
+    return env.from_string(template(Path(path))),dict(special_tokens(Path(path)),**fixed)
 
 
 def chat_text(path, text, history=()):
@@ -160,7 +164,7 @@ def supports_chat(path, tok):
     text = template(path)
     if not text or ('strftime_now' in text and 'date_string' not in text):
         return False
-    model = 'llama-chat-'+'0'*64
+    model = configuration(path)['model_type']+'-chat-'+'0'*64
     turns = [Turn(role='system',content='Be brief.'),Turn(role='user',content='First question?'),
              Turn(role='assistant',content='First answer.')]
     try:
@@ -177,10 +181,10 @@ def supports_chat(path, tok):
 def check_weights(path):
     """Compare tensor names and shapes with the architecture, without loading the weights."""
     import torch
-    from transformers import AutoConfig, LlamaForCausalLM, Qwen2ForCausalLM
+    from transformers import AutoConfig, LlamaForCausalLM, Qwen2ForCausalLM, Qwen3ForCausalLM
     config = AutoConfig.from_pretrained(path,local_files_only=True,trust_remote_code=False)
     # Chosen before entering the meta device: importing model code inside it fails on some installations.
-    architecture = dict(llama=LlamaForCausalLM,qwen2=Qwen2ForCausalLM)[config.model_type]
+    architecture = dict(llama=LlamaForCausalLM,qwen2=Qwen2ForCausalLM,qwen3=Qwen3ForCausalLM)[config.model_type]
     with torch.device('meta'):
         model = architecture(config)
     wanted = {k:tuple(v.shape) for k,v in model.state_dict().items()}

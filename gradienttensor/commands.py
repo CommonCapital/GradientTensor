@@ -17,11 +17,10 @@ from pydantic import ValidationError
 
 from . import card, checkpoints, checks, datasets, evaluation, execution, history, local, play_service, store
 from .core import BUILTIN, QWEN, REINFORCE, Spec, chat, counting, decoder, digest, imported, quiz, sentiment, stories
-from .memory import estimate
+from .memory import T4_BYTES, estimate, tight
 from .rewards import Reward, parse, score
 
 DONE = ('completed','complete','failed','cancelled','error')
-T4_BYTES = 15*1024**3
 KAGGLE_LIMIT = 10  # Submissions per 24 hours from the command line, unless GT_MAX_KAGGLE_RUNS says otherwise.
 JOB_BYTES = 40_000_000
 
@@ -127,7 +126,7 @@ def examine(spec,found):
         problems.append(dict(code='too_long',message=f'{tokens["over"]} examples exceed the {tokens["limit"]}-token limit, answers included',
             fix='Shorten or remove them'+(', or lower reward.tokens' if spec.reward else ''),starts=tokens['too_long']))
     elif tokens['status']!='ready':
-        warnings.append('Token lengths are not checked yet. '+('Run check with --fetch-tokenizer to download the tokenizer (2-7 MB).'
+        warnings.append('Token lengths are not checked yet. '+('Run check with --fetch-tokenizer to download the tokenizer (2-11 MB).'
             if tokens['status']=='download' else 'Install the tokenizers package.'))
     if tokens['status']=='ready' and tokens['unreachable']:
         warnings.append(f'{tokens["unreachable"]} scored answers are longer than the {tokens["budget"]} tokens generated for scoring, so they can never match.')
@@ -140,7 +139,10 @@ def examine(spec,found):
     if found['skipped']:
         warnings.append(f'{found["skipped"]} records were left out.')
     memory=estimate(spec)
-    if memory and memory['planned_bytes']>T4_BYTES:
+    planned=memory and memory['planned_bytes']
+    if planned and spec.reward and tight(planned,T4_BYTES):
+        planned=memory['reduced_bytes']  # The worker recomputes activations in this case.
+    if planned and planned>T4_BYTES:
         warnings.append('The cautious memory estimate exceeds a 15 GB T4. If the run stops for memory, lower reward.group or use a smaller model.'
                         if spec.reward else 'The cautious memory estimate exceeds a 15 GB T4. QLoRA or a smaller model needs less.')
     return dict(ready=not problems,problems=problems,warnings=warnings,
@@ -467,7 +469,7 @@ def models(args):
             sft=['lora']+(['qlora'] if decoder(key) else []),grpo=key in REINFORCE or imported(key))
     known=local.info()
     found=[about(k,card.NAMES[k]) for k in BUILTIN]+[about(k,v['name']) for k,v in known.items() if (store.ROOT/'models'/k).is_dir()]
-    return dict(models=found,also='Public GPT-2 snapshots as hf:owner/name@commit, supervised LoRA only. Import Llama-style and Qwen2 folders with: gradienttensor import-model FOLDER')
+    return dict(models=found,also='Public GPT-2 snapshots as hf:owner/name@commit, supervised LoRA only. Import Llama-style, Qwen2 and Qwen3 folders with: gradienttensor import-model FOLDER')
 
 
 def import_model(args):
@@ -652,7 +654,7 @@ def merge(args):
     try:
         found=write(run['report'],args.output,args.precision,args.download)
     except NeedsDownload as exc:
-        raise Problem('needs_download',str(exc),'Repeat with --download to fetch it from Hugging Face (up to 1 GB). No data is sent') from exc
+        raise Problem('needs_download',str(exc),'Repeat with --download to fetch it from Hugging Face (up to 1.5 GB). No data is sent') from exc
     return dict(run=run['id'],**found)
 
 
@@ -743,7 +745,7 @@ def parser():
     add('import-model',import_model,'Import a model folder from this computer').add_argument('path')
     p=add('check',check,'Validate a job, its data, token lengths and memory without training')
     job(p)
-    p.add_argument('--fetch-tokenizer',action='store_true',help='download the tokenizer (2-7 MB) to count tokens')
+    p.add_argument('--fetch-tokenizer',action='store_true',help='download the tokenizer (2-11 MB) to count tokens')
     p=add('score',preview,'Show how the reward scores given answers')
     job(p)
     p.add_argument('--candidate',action='append',required=True)

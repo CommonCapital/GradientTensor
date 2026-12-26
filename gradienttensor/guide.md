@@ -20,7 +20,7 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 ## Ask the user first
 
 - **Kaggle uploads their examples and uses their quota.** Without `--accept-upload` the command stops and says what it would upload. Add the flag only after the user agreed to that upload. At most 10 submissions per 24 hours; do not raise `GT_MAX_KAGGLE_RUNS` yourself.
-- `--download` (base model, up to 1 GB) and `--fetch-tokenizer` (2-7 MB) fetch public files from Hugging Face. They send no data.
+- `--download` (base model, up to 1.5 GB) and `--fetch-tokenizer` (2-11 MB) fetch public files from Hugging Face. They send no data.
 
 ## Job file
 
@@ -43,7 +43,7 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 | Goal | Use |
 |---|---|
 | Try the pipeline in seconds, no download | `model: demo` (random weights, learns nothing useful) |
-| Real tasks and conversations | `qwen2.5-0.5b` |
+| Real tasks and conversations | `qwen2.5-0.5b`, or `qwen3-0.6b` (a little larger, better at word problems in our test; thinking is always turned off) |
 | Example answers exist | `objective: sft` |
 | Answers can be scored but not shown, or SFT has stalled | `objective: grpo`, LoRA only |
 | Little GPU memory | `method: qlora`, needs an NVIDIA GPU or Kaggle |

@@ -1,10 +1,20 @@
 """Planning estimate for one process and a full studio context window."""
 from . import local
-from .core import QWEN, Spec
+from .core import QWEN, QWEN3, Spec
+
+
+T4_BYTES = 15_630_000_000  # What PyTorch can use on a T4, slightly less than its nominal 16 GB.
+FULL = .9  # Above this share of the GPU, GRPO recomputes activations instead of storing them.
+
+
+def tight(planned, available):
+    return planned>FULL*available
 
 
 def lora_width(model, width, shape=None):
     """Input plus output features of each adaptable layer: LoRA parameters per rank in one block."""
+    if model==QWEN3:
+        shape = dict(q=2048,kv=1024,mlp=3072)
     if shape:
         q,kv,mlp = shape['q'],shape['kv'],shape['mlp']
         return dict(q_proj=width+q,k_proj=width+kv,v_proj=width+kv,o_proj=width+q,
@@ -21,6 +31,7 @@ def estimate(spec: Spec):
     shapes = {'smollm2':(134515008,30,576,49152),
               'distilgpt2':(81912576,6,768,50257),
               QWEN:(494032768,24,896,151936),
+              QWEN3:(596049920,28,1024,151936),
               'demo':(125000,2,64,257)}
     shape = local.describe(spec.model)
     if shape:
@@ -39,5 +50,9 @@ def estimate(spec: Spec):
     tokens = (128 if spec.model=='demo' else 512)*(spec.reward.group if spec.reward else 1)
     workspace = tokens*(layers*width*48+vocab*8)
     # Reload verification keeps two copies of the base resident.
-    return dict(base_bytes=base,adapter_bytes=trainable,workspace_bytes=workspace,
-                planned_bytes=2*base+trainable+workspace+256*1024**2)
+    planned = 2*base+trainable+workspace+256*1024**2
+    out = dict(base_bytes=base,adapter_bytes=trainable,workspace_bytes=workspace,planned_bytes=planned)
+    if spec.reward:
+        # With recomputed activations only one layer is stored at a time.
+        out['reduced_bytes'] = planned-tokens*(layers-1)*width*48
+    return out

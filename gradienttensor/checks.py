@@ -21,7 +21,7 @@ from .core import Pair, Spec, Strict, split_indices, transcript, unique_rows
 from .evaluation import answer_limit
 from .models import PINS, qwen_text
 from . import local
-from .core import QWEN, chat, imported
+from .core import QWENS, chat, imported
 
 SIMILAR = .75              # Weighted Jaccard overlap at which two prompts count as near-duplicates.
 WORK = 100_000_000         # Token comparisons before the search stops and reports a partial result.
@@ -241,8 +241,8 @@ def measure(check):
         if not pinned(check.model):
             config=json.loads((path.parent/'config.json').read_text())
             limit=min(limit,config.get('n_positions') or config['max_position_embeddings'])
-    if check.model==QWEN:
-        texts=[qwen_text(r.prompt,r.history) for r in check.rows]
+    if check.model in QWENS:
+        texts=[qwen_text(r.prompt,r.history,check.model) for r in check.rows]
     elif imported(check.model):
         try:
             texts=local.token_texts(check.model,check.rows,check.objective)

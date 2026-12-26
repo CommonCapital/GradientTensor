@@ -12,17 +12,19 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 QWEN = 'qwen2.5-0.5b'
-BUILTIN = ('distilgpt2','smollm2',QWEN,'demo')  # Studio order; every entry can run on Kaggle.
-QUANTIZABLE = ('smollm2',QWEN)
-# Tiny GPT-2 is accepted as a pipeline fixture for tests; the studio offers the other two.
-REINFORCE = ('distilgpt2',QWEN,'demo')
+QWEN3 = 'qwen3-0.6b'
+QWENS = (QWEN,QWEN3)
+BUILTIN = ('distilgpt2','smollm2',*QWENS,'demo')  # Studio order; every entry can run on Kaggle.
+QUANTIZABLE = ('smollm2',*QWENS)
+# Tiny GPT-2 is accepted as a pipeline fixture for tests; the studio offers the others.
+REINFORCE = ('distilgpt2',*QWENS,'demo')
 # Layers LoRA can adapt, in model order, and the ones it adapts unless the job says otherwise.
 GPT2_LAYERS = ('c_attn','attn.c_proj','mlp.c_fc','mlp.c_proj')
 LLAMA_LAYERS = ('q_proj','k_proj','v_proj','o_proj','gate_proj','up_proj','down_proj')
 
 
 # Models imported from disk (local.py). The ID says what they can do, so a job can be checked without the files.
-IMPORTED = r'(?:llama|qwen2)(?:-chat)?-[a-f0-9]{64}'
+IMPORTED = r'(?:llama|qwen2|qwen3)(?:-chat)?-[a-f0-9]{64}'
 
 
 def imported(model):
@@ -30,13 +32,19 @@ def imported(model):
 
 
 def decoder(model):
-    """Llama-style layers: SmolLM2, Qwen2.5 and imported models. Every other model is a GPT-2."""
+    """Llama-style layers: SmolLM2, Qwen and imported models. Every other model is a GPT-2."""
     return model in QUANTIZABLE or imported(model)
 
 
 def chat(model):
     """Models that receive prompts through a chat template and accept conversations."""
-    return model==QWEN or (imported(model) and '-chat-' in model)
+    return model in QWENS or (imported(model) and '-chat-' in model)
+
+
+def thinks(model):
+    """Models that write their reasoning first unless told not to. GradientTensor always turns that off, because
+    training answers contain no reasoning and long reasoning would not fit the token limits."""
+    return model.startswith('qwen3-') and chat(model)
 
 
 def layers(model):
@@ -138,15 +146,18 @@ class Spec(Strict):
     @model_validator(mode='after')
     def check_objective(self):
         if self.method=='qlora' and (not decoder(self.model) or self.objective!='sft'):
-            raise ValueError('QLoRA requires SmolLM2, Qwen2.5 or an imported Llama or Qwen2 model, and supervised fine-tuning')
+            raise ValueError('QLoRA requires SmolLM2, Qwen or an imported Llama or Qwen model, and supervised fine-tuning')
         if not chat(self.model) and any(r.history for r in self.rows):
             raise ValueError('Conversations need a chat model, such as Qwen2.5-0.5B Instruct.')
+        if thinks(self.model) and any(tag in text for r in self.rows for text in [r.completion]+[t.content for t in r.history if t.role=='assistant']
+                                      for tag in ('<think>','</think>')):
+            raise ValueError('Qwen3 is trained with thinking turned off. Remove <think> blocks from the answers')
         if self.objective=='sft':
             if self.reward is not None:
                 raise ValueError('Rewards require GRPO')
         else:
             if self.reward is None or not (self.model in REINFORCE or imported(self.model)):
-                raise ValueError('GRPO requires DistilGPT2, Qwen2.5 or an imported Llama or Qwen2 model, and a reward configuration')
+                raise ValueError('GRPO requires DistilGPT2, Qwen or an imported Llama or Qwen model, and a reward configuration')
             for i,row in enumerate(self.rows,1):
                 try:
                     parse(row.completion,self.reward.template)
@@ -156,7 +167,7 @@ class Spec(Strict):
                 self.reward=self.reward.model_copy(update=dict(labels=label_set(r.completion for r in self.rows)))
         return self
 
-    model: str = Field(default='demo', pattern=r'^(demo|distilgpt2|smollm2|qwen2\.5-0\.5b|[a-f0-9]{64}|'+IMPORTED+'|'+PIN+r')$')
+    model: str = Field(default='demo', pattern=r'^(demo|distilgpt2|smollm2|qwen2\.5-0\.5b|qwen3-0\.6b|[a-f0-9]{64}|'+IMPORTED+'|'+PIN+r')$')
     steps: int = Field(default=40, ge=1, le=1000)
     lr: float = Field(default=.003, gt=0, le=.05)
     rank: int = Field(default=4, ge=1, le=32)

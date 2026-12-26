@@ -1,13 +1,14 @@
 import json
 import os
 import platform
+import sys
 from . import devices, checkpoints, checks, evaluation, card
 import time
 from importlib.metadata import version
 
 from .answers import Writer
-from .core import QWEN, Spec, digest, imported
-from .memory import estimate
+from .core import QWENS, Spec, digest, imported
+from .memory import estimate, tight
 from .models import smollm, qwen, local_decoder, place, saved, render, demo, fingerprint, load
 from .store import ROOT, connect, event, finish, worker_lock
 
@@ -21,7 +22,7 @@ def encode(tok, row, limit, model='demo', objective='sft'):
     # Earlier assistant replies are training targets too. Each is located by rendering the conversation up to it.
     for i,turn in enumerate(row.history):
         if turn.role=='assistant':
-            start = len(tok.encode(render(tok,model,objective,row.history[i-1].content,row.history[:i-1]),add_special_tokens=False))
+            start = len(tok.encode(render(tok,model,objective,row.history[i-1].content,row.history[:i-1],final=False),add_special_tokens=False))
             reply = tok.encode(turn.content, add_special_tokens=False) + [tok.eos_token_id]
             if prompt[start:start+len(reply)] != reply:
                 raise ValueError('An earlier reply could not be located in the chat format')
@@ -50,6 +51,9 @@ def run_locked(job):
 
 
 def train(db, job):
+    if sys.platform=='linux':
+        # Read when CUDA starts. Answers of changing length otherwise leave unusable gaps in GPU memory.
+        os.environ.setdefault('PYTORCH_CUDA_ALLOC_CONF','expandable_segments:True')
     import torch
     from transformers import set_seed
     from peft import LoraConfig, get_peft_model, PeftModel
@@ -86,8 +90,8 @@ def train(db, job):
         base,tok=saved(folder,spec.model,quant)
     elif spec.model=='smollm2':
         base,tok = smollm(folder,quant)
-    elif spec.model==QWEN:
-        base,tok = qwen(folder,quant)
+    elif spec.model in QWENS:
+        base,tok = qwen(folder,quant,name=spec.model)
     elif imported(spec.model):
         base,tok = local_decoder(folder,spec.model,quant)
     elif spec.model.startswith('hf:'):
@@ -154,6 +158,7 @@ def train(db, job):
     test_before = evaluate(model,"test")
     event(db,job,baseline=before['loss'])
     progress=[]
+    recompute=False
     scored=evaluation.progress_rows(checked['budget'])
     small=len(data['validation'])<=scored
     def track(step,score=None):
@@ -172,7 +177,11 @@ def train(db, job):
                 raise ValueError('Resume fingerprint mismatch')
             source=checkpoints.location(parent,resumed)
             event(db,job,parent=parent.name,resumed_from=resumed)
-        if not optimize(model,tok,spec,splits['train'],folder,db,job,signature,source,track):
+        if device=='cuda':
+            torch.cuda.empty_cache()
+            plan = estimate(spec)
+            recompute = bool(plan) and tight(plan['planned_bytes'],torch.cuda.get_device_properties(0).total_memory)
+        if not optimize(model,tok,spec,splits['train'],folder,db,job,signature,source,track,recompute):
             return
     else:
         signature=checkpoints.signature(folder,spec,device)
@@ -261,6 +270,8 @@ def train(db, job):
         packages={k:version(k) for k in ['torch','transformers','peft']},
         base=fingerprint(folder/'base'),
         config_hash=digest((folder/'job.json').read_bytes()),reload_verified=True)
+    if recompute:
+        report['recomputed_activations'] = True
     if spec.reward:
         report['reward_scores'] = {k:evaluation.reward_scores(a['predictions'],b['predictions'],splits[k],spec.reward)
             for k,a,b in (('validation',before,after),('test',test_before,test_after))}

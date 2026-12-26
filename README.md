@@ -19,9 +19,10 @@ Open the printed link and run the commands from the repository root. For a first
 | Model | LoRA SFT | QLoRA SFT (CUDA) | GRPO |
 |---|---|---|---|
 | Qwen2.5-0.5B Instruct | Yes | Yes | Yes |
+| Qwen3-0.6B | Yes | Yes | Yes |
 | SmolLM2-135M | Yes | Yes | No |
 | DistilGPT2 | Yes | No | Yes |
-| Imported Llama-style and Qwen2 models | Yes | Yes | Yes |
+| Imported Llama-style, Qwen2 and Qwen3 models | Yes | Yes | Yes |
 | Public or local GPT-2 snapshots | Yes | No | No |
 
 Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows is untested.
@@ -52,7 +53,7 @@ If you only train on Kaggle, the studio itself needs just the lightweight server
 `python -m pip install fastapi uvicorn tokenizers 'pydantic>=2.9,<3'`. The studio uses `tokenizers` only to count tokens. Add `pyarrow` to import Parquet files.
 Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the Kaggle studio build into apps/web/dist. Run `python -m gradienttensor.cli serve` and open the printed localhost link. Training dependencies are only needed on the compute host.
 
-1. In **Models**, choose Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 or the random tiny GPT-2 fixture. The built-in dataset contains 100 short synthetic sentiment classification examples. In **Datasets**, select the parity sample or upload a UTF-8 CSV with a header or a Parquet file, or JSONL with one object per line, e.g. `{"prompt":"Review: An excellent concert.\nSentiment:","completion":"positive"}`. Select prompt and completion columns, then click **Apply mapping**. Check the active dataset name and preview each split before continuing. The prior dataset remains active until mapping succeeds. See [Data formats](#data-formats) for conversations and limits. At least 10 distinct prompts are needed. Exact duplicates collapse and conflicting answers fail. The trainer inserts a newline before the completion and appends EOS; Qwen uses its chat format instead. The whole sequence must fit 512 tokens (128 for the tiny fixture).
+1. In **Models**, choose Qwen2.5-0.5B Instruct, Qwen3-0.6B, SmolLM2-135M, DistilGPT2 or the random tiny GPT-2 fixture. The built-in dataset contains 100 short synthetic sentiment classification examples. In **Datasets**, select the parity sample or upload a UTF-8 CSV with a header or a Parquet file, or JSONL with one object per line, e.g. `{"prompt":"Review: An excellent concert.\nSentiment:","completion":"positive"}`. Select prompt and completion columns, then click **Apply mapping**. Check the active dataset name and preview each split before continuing. The prior dataset remains active until mapping succeeds. See [Data formats](#data-formats) for conversations and limits. At least 10 distinct prompts are needed. Exact duplicates collapse and conflicting answers fail. The trainer inserts a newline before the completion and appends EOS; Qwen uses its chat format instead. The whole sequence must fit 512 tokens (128 for the tiny fixture).
 2. In **Training**, set the objective, update method, rank, learning rate, steps and seed. LoRA alpha, dropout, adapted layers and examples per update are under **LoRA details**; see [Training settings](#training-settings). Choose **This computer** or **Kaggle** under Training destination. Both use the same job specification and split. No automatic fallback between destinations occurs.
 3. Open **Results** to monitor runs and compare completed reports. Matching ignores surrounding whitespace. The sample datasets repeat one template, so scores measure performance on that template only.
 
@@ -69,7 +70,7 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 
 In **Models → Import from this computer**, enter the full path of a model folder, or run `gradienttensor import-model DIRECTORY`, which prints the model ID as JSON. This needs the full installation, not only the lightweight studio. A folder inside the Hugging Face cache (`…/snapshots/<revision>`) works as it is.
 
-- **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2) and `qwen2` (Qwen2 and Qwen2.5), plus GPT-2. Other types, such as Qwen3, Mistral and Gemma, are refused.
+- **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2), `qwen2` (Qwen2 and Qwen2.5) and `qwen3` (Qwen3 without mixture of experts), plus GPT-2. Other types, such as Mistral and Gemma, are refused.
 - **Files:** config.json, tokenizer.json and one model.safetensors up to 5 GB with 16-bit or 32-bit weights. Weights split into several files, quantized weights and models with custom code are refused.
 - **Chat format:** the import tests whether the model's own chat template can be used for training. If it can, prompts use it and conversations are supported. If not, prompts are sent as plain text; the Models page says which applies.
 - **Checks:** tensor names and shapes must match config.json. The ID contains a hash of every file, and training stops if a file changed.
@@ -91,7 +92,7 @@ In **Models → Import from this computer**, enter the full path of a model fold
 - Each conversation is one example, so its turns never end up in different splits. Its last assistant reply is the answer to score, and everything before it is context.
 - Supervised training learns from every assistant reply. Validation loss covers all of them, and exact match covers only the last. GRPO generates and rewards only the last reply.
 - Messages must alternate between user and assistant and end with an assistant reply. One system message may come first. Tool calls, images and other roles are not supported.
-- Conversations with earlier messages or a system message need a model with a chat format: Qwen2.5 or a suitable imported model. A conversation with just one question and one answer works with every model.
+- Conversations with earlier messages or a system message need a model with a chat format: Qwen2.5, Qwen3 or a suitable imported model. A conversation with just one question and one answer works with every model.
 - The whole conversation must fit the 512-token limit. The data check shows how many do not; long conversations are not shortened automatically.
 
 **Skip records that cannot be used** leaves out records with missing text, unsupported messages or a second, different answer to the same prompt, and lists the first reasons. Without it, the import stops at the first problem.
@@ -183,13 +184,28 @@ For custom data, map the prompt and reference in Datasets. In RL, choose a verif
 - **Load example data** in the RL tab loads made-up examples for these three templates: sentiment labels, multiple choice questions and word problems.
 - Total reward is the weighted mean of correctness and format. A well-formed wrong answer receives only the format contribution. Preview and training share the same Python scorer. Executable reward code is disabled.
 
-The RL extra pins TRL 0.24.0. The worker uses its GRPO loss with group scaling, constant learning rate, one iteration per group, clipping epsilon 0.2 and beta 0. One fresh prompt group is sampled per step, on one GPU even when more are present. Group sizes range from 2 to 8 and completions from 1 to 256 tokens (at least 4 for JSON and 16 for reasoning). The prompt and completion must fit the 512-token limit together. GRPO continues directly from the prompt. SFT adds a newline. A run with no adapter change fails the update check. Results plots group rewards and counts flat groups. Except for final answers, held-out exact match compares stripped text and can differ from the reward's idea of correct. Evaluate both separately. GRPO checkpoints use TRL's directory format and can be resumed (see Continue a run). Each epoch's prompt order is seeded from the run seed plus the epoch number. The first epoch matches TRL's default order. Later epochs differ from TRL's default so that a resumed run can replay them exactly.
+The RL extra pins TRL 0.24.0. The worker uses its GRPO loss with group scaling, constant learning rate, one iteration per group, clipping epsilon 0.2 and beta 0. One fresh prompt group is sampled per step, on one GPU even when more are present. If the estimate exceeds 90% of the GPU's memory, layers are computed a second time for their gradients instead of keeping every activation. This gives the same result with less memory, and takes a little longer per step. Group sizes range from 2 to 8 and completions from 1 to 256 tokens (at least 4 for JSON and 16 for reasoning). The prompt and completion must fit the 512-token limit together. GRPO continues directly from the prompt. SFT adds a newline. A run with no adapter change fails the update check. Results plots group rewards and counts flat groups. Except for final answers, held-out exact match compares stripped text and can differ from the reward's idea of correct. Evaluate both separately. GRPO checkpoints use TRL's directory format and can be resumed (see Continue a run). Each epoch's prompt order is seeded from the run seed plus the epoch number. The first epoch matches TRL's default order. Later epochs differ from TRL's default so that a resumed run can replay them exactly.
 
 ### GRPO verification
 
 > **Two GPUs in earlier T4 runs.** Kaggle's T4 option has two GPUs. Until December 2026 the GRPO trainer used both, so the T4 GRPO runs in this README trained on two prompt groups (16 responses) per update instead of one. Their scores were measured correctly, but they are not directly comparable with the CPU runs. GRPO now uses one GPU. Checkpoints from the older runs continue on two. Supervised runs were not affected.
 
 Open the [T4 report](docs/grpo-results.json) or [CPU report](docs/grpo-cpu-results.json) in Results. Both counting runs used 20 updates with groups of eight responses at temperature 1.25. The CPU run used one group per update, and 19 of 20 had nonzero reward spread. The GPU run used two groups per update (see the note below), and every update had nonzero spread. Both passed the adapter update, base freeze and reload checks. The four held-out answers were already correct before training and stayed correct. This fixture verifies the pipeline but cannot show an accuracy gain. JSON scoring was tested through the API and browser only.
+
+## Qwen3-0.6B
+
+Supports the same methods as Qwen2.5. The base is Qwen/Qwen3-0.6B at c1899de289a04d12100db370d81485cdf75e47ca (Apache-2.0, about 1.5 GB). Files, decoding defaults and precision are handled as described for Qwen2.5 below.
+
+- **Thinking is always turned off.** Qwen3 normally writes its reasoning before the answer. Your example answers contain no such reasoning, and it would not fit the token limits. Training, scoring, GRPO, the playground and the studio's token counts therefore all use the template's `enable_thinking=False`, which puts an empty thinking block before the answer. Answers that contain `<think>` or `</think>` are refused.
+- **Use the exported model the same way.** Other software turns thinking on by default. Pass `enable_thinking=False` there too, or the model sees a prompt it was not trained on. The model card says so.
+- **Reasoning rewards** (`answer-v1`) work: the model then reasons inside its visible answer.
+- **Conversations:** as in the published format, the empty block stands only before the last reply. Earlier replies are trained without it.
+
+[Measured GRPO run](docs/qwen3-grpo-results.json) on a Kaggle Tesla T4: 400 made-up word problems with three or four steps, reward `answer-v1`, 50 updates, group 8, 256 tokens, learning rate 0.0001. Correct test answers went from 27 to 35 of 40 (8 improved, none got worse, p = 0.008), and validation from 32 to 37 of 40. In all 8 improved test cases the base model had skipped a step, and its answer never contained the right number. Answers in the requested format went from 4 to 40 of 40. It took 1,035 s and 6,175 MiB with recomputed activations; without them the same job ran out of memory. The test problems come from the same generator as the training problems, so this does not show better arithmetic in general. Qwen2.5-0.5B with the same data and settings went from 18 to 25 of 40, with many answers cut off at the token limit.
+
+[Measured QLoRA run](docs/qwen3-qlora-results.json) on a T4: synthetic sentiment fixture, 40 updates, 51 s, 1,737 MiB peak, 0 to 10 of 10 test examples.
+
+The prompt text was compared with the published template and tokenizer for single questions and conversations. Tests use a tiny random Qwen3 with the same traits for training, exact resume, GRPO, import, the playground and merged export.
 
 ## Qwen2.5-0.5B Instruct
 

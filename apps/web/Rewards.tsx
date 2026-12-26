@@ -65,7 +65,7 @@ export function Rewards({config,change,start,use,rows,examples,load,reasoning}:{
       <label key={k}>{name}<input type="number" required min={min} max={max} step={k==='tokens'||k==='group'?1:'any'} value={Number.isNaN(config[k])?'':config[k]} onChange={e=>change({...config,[k]:e.target.valueAsNumber})}/></label>)}
     </div></form>
     {config.template==='answer-v1'&&<p>Reasoning needs a chat model such as Qwen2.5 and a GPU. Long answers make each update slower and use more memory.</p>}
-    <p>Applying uses LoRA with the selected Qwen2.5 or imported Llama or Qwen2 model, otherwise DistilGPT2, and keeps the current learning rate. GRPO samples one group per update without a KL penalty.</p>
+    <p>Applying uses LoRA with the selected Qwen or imported Llama or Qwen model, otherwise DistilGPT2, and keeps the current learning rate. GRPO samples one group per update without a KL penalty.</p>
     <button onClick={()=>{if((document.getElementById('reward') as HTMLFormElement).reportValidity())use()}}>Use GRPO with active dataset →</button>
     <button className="secondary" onClick={start}>Load counting preset · replaces settings and data</button>
   </section><section><small>LIVE PREVIEW</small><h2>Score a response</h2>

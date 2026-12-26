@@ -30,7 +30,8 @@ def gpus(available,group,source=None):
     return min(available,saved)
 
 
-def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None):
+def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None,recompute=False):
+    """recompute: run each layer again for its gradient instead of storing activations. Same result, less memory."""
     from datasets import Dataset
     from transformers import TrainerCallback
     from trl import GRPOConfig, GRPOTrainer
@@ -120,6 +121,18 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None)
             base=super()._get_train_sampler(dataset)
             return EpochSampler(data_source=base.data_source,mini_repeat_count=base.mini_repeat_count,
                 batch_size=base.batch_size,repeat_count=base.repeat_count,shuffle=base.shuffle,seed=base.seed)
+
+        def compute_loss(self,model,*args,**kwargs):
+            if not recompute:
+                return super().compute_loss(model,*args,**kwargs)
+            # Only around the loss: TRL switches its own setting off for generation and back on with other
+            # options, under which a frozen base can pass no gradient to the adapter.
+            net=self.accelerator.unwrap_model(model)
+            net.gradient_checkpointing_enable(gradient_checkpointing_kwargs=dict(use_reentrant=False))
+            try:
+                return super().compute_loss(model,*args,**kwargs)
+            finally:
+                net.gradient_checkpointing_disable()
 
     trainer=Trainer(model=model,args=args,train_dataset=dataset,
                         processing_class=tok,reward_funcs=verifier,callbacks=[Monitor()])

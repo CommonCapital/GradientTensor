@@ -21,6 +21,7 @@ First alpha. Interfaces and file formats can still change.
 - Command line with JSON output for the whole workflow: check, train, wait, report, compare, ask, resume and export, here or on Kaggle.
 - Guide for AI agents (`gradienttensor guide`, AGENTS.md and a Claude skill). Kaggle uploads from the command line need `--accept-upload`.
 - Reports count test answers cut off at the token limit and warn when that may explain a score.
+- Qwen3-0.6B, and import of Qwen3 models, with thinking turned off in training, scoring, GRPO and the playground.
 - Export of a complete model with the adapter merged in, from the adapter library or with `gradienttensor merge`, checked against the adapter before it is saved.
 - Apache-2.0 licence, pinned dependency versions and automated tests.
 
@@ -32,6 +33,7 @@ First alpha. Interfaces and file formats can still change.
 
 ### Fixed
 
+- GRPO that would nearly fill the GPU now recomputes activations instead of running out of memory, as Qwen3-0.6B with eight 256-token answers did on a T4.
 - GRPO on a machine with two GPUs, such as Kaggle's T4 option, trained on two prompt groups per update instead of one. It now uses one GPU. Older two-GPU checkpoints continue as they started.
 - The studio and Kaggle exports work from any folder, not only the repository root.
 - GRPO on models with a context below 512 tokens now checks the prompt and answer against the model's own limit.

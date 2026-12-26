@@ -2,11 +2,11 @@
 
 Cards travel with shared adapters, so they never contain dataset examples or generated text.
 """
-from .core import QWEN, chat
+from .core import QWEN, QWEN3, chat, thinks
 from .evaluation import cut_off, metric, summarize
 
-NAMES={'demo':'Tiny GPT-2 (random fixture)','distilgpt2':'DistilGPT2','smollm2':'SmolLM2-135M',QWEN:'Qwen2.5-0.5B Instruct'}
-LICENSES={'distilgpt2':'Apache-2.0','smollm2':'Apache-2.0',QWEN:'Apache-2.0'}
+NAMES={'demo':'Tiny GPT-2 (random fixture)','distilgpt2':'DistilGPT2','smollm2':'SmolLM2-135M',QWEN:'Qwen2.5-0.5B Instruct',QWEN3:'Qwen3-0.6B'}
+LICENSES={'distilgpt2':'Apache-2.0','smollm2':'Apache-2.0',QWEN:'Apache-2.0',QWEN3:'Apache-2.0'}
 
 
 def clean(value):
@@ -59,6 +59,8 @@ def render(report,merged=None):
         f'- Base: {name}'+(f' ({repo}'+(f' at {revision}' if revision else '')+')' if repo else ''),
         f'- Base licence: {license}. It applies to the base model; choose and state a licence for this {"model" if merged else "adapter"} before sharing it.',
         *(merged_lines(merged) if merged else ['- Files: LoRA adapter only. The base model is required.']),'','## Training','']
+    if thinks(model):
+        out.append('- Prompt format: trained and scored with thinking turned off. Use enable_thinking=False; the chat format turns thinking on by default.')
     counts=report.get('counts')
     if counts:
         out.append(f'- Data: {counts["train"]} training, {counts["validation"]} validation and {counts["test"]} test examples. '
@@ -107,7 +109,7 @@ def render(report,merged=None):
         '- Not evaluated for safety, bias or harmful output. Human review is needed before any use that affects people.',
         '- Reload check: '+('the saved adapter reproduced the trained model.' if report.get('reload_verified') else 'not verified.'),'']
     if merged or repo:
-        separator="tokenizer.apply_chat_template([dict(role='user',content='YOUR PROMPT')],tokenize=False,add_generation_prompt=True)" \
+        separator="tokenizer.apply_chat_template([dict(role='user',content='YOUR PROMPT')],tokenize=False,add_generation_prompt=True"+(',enable_thinking=False)' if thinks(model) else ')') \
             if chat(model) else ("'YOUR PROMPT'" if rl else "'YOUR PROMPT'+'\\n'")
         pin=f",revision='{revision}'" if revision else ''
         load=[f"tokenizer=AutoTokenizer.from_pretrained('PATH_TO_THIS_FOLDER')","model=AutoModelForCausalLM.from_pretrained('PATH_TO_THIS_FOLDER')"] if merged else [

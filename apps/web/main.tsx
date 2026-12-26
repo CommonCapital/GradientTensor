@@ -5,7 +5,7 @@ import {Execution,CloudRuns} from './Execution'
 import {Rewards} from './Rewards'
 import {createRoot} from 'react-dom/client'
 import {useEffect,useState} from 'react'
-import {api,download,isChat,isDecoder,isImported,modelName as label,nameModels,QWEN,type Pair,type Spec} from './client'
+import {api,download,isChat,isDecoder,isImported,modelName as label,nameModels,isQwen,QWEN,QWEN3,type Pair,type Spec} from './client'
 import {Data,Preview,type Dataset,type Manifest} from './Data'
 import {Checks,Alerts,overLimit,useChecks} from './Checks'
 import {Lora,passes,withModel} from './Lora'
@@ -44,14 +44,14 @@ function Studio(){
   if(!setup||!spec||!data)return <main>{error||'Connecting to GradientTensor…'}</main>
   const rl=spec.objective==='grpo'
   const job={...spec,rows:data.rows,reward:rl?spec.reward:null}
-  const qwen=job.model===QWEN
+  const qwen=isQwen(job.model)
   const small=job.model==='smollm2'
   const imported=isImported(job.model)
   const quantizable=isDecoder(job.model)
   const quant=job.method==='qlora'
   const compatible=(!rl||job.model==='distilgpt2'||qwen||imported)&&(!quant||(quantizable&&!rl))
   const hub=job.model.startsWith('hf:')
-  const portable=hub||['demo','distilgpt2','smollm2',QWEN].includes(job.model)
+  const portable=hub||['demo','distilgpt2','smollm2',QWEN,QWEN3].includes(job.model)
   return <>
     <header><b><i>◩</i> GradientTensor</b><nav>{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>navigate(t)}>{t}</button>)}</nav><small>● LOCAL WORKSPACE</small></header>
     <main><small>POST-TRAINING / {tab.toUpperCase()}</small>
@@ -65,7 +65,7 @@ function Studio(){
       <Import done={async id=>{const next=await api<Setup>('setup');nameModels(next.names);init(next);set(withModel(spec,id))}}/>
       <Hub choose={model=>{set(withModel(spec,model));navigate('Training')}}/></section>
       <section><small>{job.model==='distilgpt2'||qwen||imported?'SFT + GRPO':'SFT'} · {quantizable?'LoRA + QLoRA':'LoRA'}</small><h2>{label(job.model)}</h2>
-      {hub?<><p>Public GPT-2 snapshot · revision locked</p><pre>{job.model}</pre></>:small?<><p>Pretrained Llama-family decoder · 135M parameters. Choose LoRA or 4-bit NF4 QLoRA for supervised training.</p><pre>HuggingFaceTB/SmolLM2-135M @ 93efa2f097d5</pre></>:qwen?<><p>Instruction-tuned chat model · 494M parameters · Apache-2.0. Prompts are sent as a user message in Qwen's chat format, and conversations with several turns are supported. The download is about 1 GB; use Kaggle GPU on computers with limited memory.</p><pre>Qwen/Qwen2.5-0.5B-Instruct @ 7ae557604adf</pre></>:job.model==='distilgpt2'?<><p>Pretrained GPT-2 decoder. The worker downloads the frozen base from Hugging Face.</p><pre>distilbert/distilgpt2 @ 2290a62682d0</pre></>:imported?<><p>Imported {job.model.startsWith('qwen2')?'Qwen2':'Llama-style'} model · {isChat(job.model)?'prompts use its own chat format, and conversations are supported.':'prompts are sent as plain text. It has no chat format that whole conversations can be trained on.'}</p><p>Runs on this computer. For Kaggle, attach the model folder in the standalone notebook.</p><pre>{job.model}</pre></>:job.model==='demo'?<p>Randomly initialized two-layer model for pipeline checks.</p>:<pre>{job.model}</pre>}
+      {hub?<><p>Public GPT-2 snapshot · revision locked</p><pre>{job.model}</pre></>:small?<><p>Pretrained Llama-family decoder · 135M parameters. Choose LoRA or 4-bit NF4 QLoRA for supervised training.</p><pre>HuggingFaceTB/SmolLM2-135M @ 93efa2f097d5</pre></>:job.model===QWEN3?<><p>Instruction-tuned chat model · 596M parameters · Apache-2.0. Prompts are sent as a user message in Qwen's chat format, and conversations are supported. Its thinking mode is always turned off. The download is about 1.5 GB; use Kaggle GPU on computers with limited memory.</p><pre>Qwen/Qwen3-0.6B @ c1899de289a0</pre></>:qwen?<><p>Instruction-tuned chat model · 494M parameters · Apache-2.0. Prompts are sent as a user message in Qwen's chat format, and conversations with several turns are supported. The download is about 1 GB; use Kaggle GPU on computers with limited memory.</p><pre>Qwen/Qwen2.5-0.5B-Instruct @ 7ae557604adf</pre></>:job.model==='distilgpt2'?<><p>Pretrained GPT-2 decoder. The worker downloads the frozen base from Hugging Face.</p><pre>distilbert/distilgpt2 @ 2290a62682d0</pre></>:imported?<><p>Imported {job.model.startsWith('qwen')?'Qwen'+job.model[4]:'Llama-style'} model · {isChat(job.model)?`prompts use its own chat format, and conversations are supported.${job.model.startsWith('qwen3')?' Thinking is always turned off.':''}`:'prompts are sent as plain text. It has no chat format that whole conversations can be trained on.'}</p><p>Runs on this computer. For Kaggle, attach the model folder in the standalone notebook.</p><pre>{job.model}</pre></>:job.model==='demo'?<p>Randomly initialized two-layer model for pipeline checks.</p>:<pre>{job.model}</pre>}
       <p>Maximum sequence · {job.model==='demo'?'128':portable&&!hub?'512':'up to 512'} tokens including {isChat(job.model)?'the chat format, ':''}the answer and EOS</p>
       <button onClick={()=>navigate('Datasets')}>Prepare dataset →</button></section>
     </article></div>
@@ -78,7 +78,7 @@ function Studio(){
     {reward&&tab==='RL'&&<Rewards config={reward} change={configure} rows={data.rows} reasoning={setup.reasoning}
       examples={{'label-v1':{name:'Sentiment',rows:setup.spec.rows},'choice-v1':{name:'Multiple choice',rows:setup.quiz},'answer-v1':{name:'Word problem',rows:setup.stories}}}
       load={d=>apply(d.name?{...d,duplicates:0}:{...data,rows:d.rows})}
-      start={()=>{/* Qwen writes one digit per token */const c=qwen&&setup.counting.reward?{...setup.counting,model:QWEN,reward:{...setup.counting.reward,tokens:8}}:setup.counting;set(c);configure(c.reward);apply({name:'Counting',rows:c.rows,duplicates:0});navigate('Training')}}
+      start={()=>{/* Qwen writes one digit per token */const c=qwen&&setup.counting.reward?{...setup.counting,model:job.model,reward:{...setup.counting.reward,tokens:8}}:setup.counting;set(c);configure(c.reward);apply({name:'Counting',rows:c.rows,duplicates:0});navigate('Training')}}
       use={async()=>{
         const next:Spec={...withModel(job,qwen||imported?job.model:'distilgpt2'),objective:'grpo',method:'lora',reward}
         try{
@@ -100,8 +100,8 @@ function Studio(){
       </select></label>
       {quant&&<p>Requires a CUDA GPU and supervised training. The notebook uses double quantization and FP16 compute.</p>}
       {rl&&spec.reward&&<button className="model" onClick={()=>navigate('RL')}>{spec.reward.template} · group {spec.reward.group} · {spec.reward.tokens} tokens <span>Edit ↗</span></button>}
-      {quant&&!quantizable&&<p role="alert">Select SmolLM2, Qwen2.5 or an imported Llama or Qwen2 model, or change the update method to LoRA.</p>}
-      {rl&&!compatible&&<p role="alert">GRPO requires DistilGPT2, Qwen2.5 or an imported Llama or Qwen2 model. Change the base model or select supervised fine-tuning.</p>}
+      {quant&&!quantizable&&<p role="alert">Select SmolLM2, Qwen or an imported Llama or Qwen model, or change the update method to LoRA.</p>}
+      {rl&&!compatible&&<p role="alert">GRPO requires DistilGPT2, Qwen or an imported Llama or Qwen model. Change the base model or select supervised fine-tuning.</p>}
       <form id="config" onSubmit={async e=>{
         e.preventDefault();lock(true);warn('')
         try{download(await api('notebook',job),'GradientTensor.ipynb')}catch(err){warn(String(err))}finally{lock(false)}

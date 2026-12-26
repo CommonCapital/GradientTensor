@@ -84,7 +84,7 @@ export function Checks({data,model,state,apply}:{data:Dataset,model:string,state
       <details><summary>Show the first ones</summary>{t.too_long.map((p,i)=><pre key={i}>{p}…</pre>)}</details></>}
       {t.unreachable>0&&<p role="alert">{some(t.unreachable,'scored answer')} {t.unreachable===1?'is':'are'} longer than the {t.budget} tokens generated for scoring, so {t.unreachable===1?'it':'they'} can never count as an exact match.</p>}
     </>:t.status==='chat'?<p>{modelName(model)} does not support conversations. Select a chat model in Models, such as Qwen2.5-0.5B Instruct, to count tokens and train.</p>:t.status==='library'?<p>Install the tokenizers package on the studio host to count tokens here. The training worker still checks the limit.</p>:<>
-      <p>{modelName(model)} needs its tokenizer to count tokens. This downloads only that file from Hugging Face, 2–7 MB for built-in models. Your data stays here.</p>
+      <p>{modelName(model)} needs its tokenizer to count tokens. This downloads only that file from Hugging Face, 2–11 MB for built-in models. Your data stays here.</p>
       <button className="secondary" disabled={!!busy} onClick={()=>act('tokenizer',async()=>{await api('tokenizer',{model});state.again()})}>{busy==='tokenizer'?'Downloading…':'Download tokenizer'}</button></>}
     {error&&<p role="alert">{error}</p>}
   </section>

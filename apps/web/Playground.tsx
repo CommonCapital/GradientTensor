@@ -234,7 +234,7 @@ function Library({items,ready,refresh,warn,use}:{items:Adapter[],ready:boolean,r
       const r=await api<{needs_download?:string,folder:string,bytes:number,precision:string,warnings:string[],checks:{prompts:number,same_as_adapter:number}}>(`adapters/${a.id}/merge`,{download})
       if(r.needs_download){
         say(a.id,'')
-        if(confirm(r.needs_download+'. Download it from Hugging Face (up to 1 GB)? No data is sent.'))return mergeModel(a,true)
+        if(confirm(r.needs_download+'. Download it from Hugging Face (up to 1.5 GB)? No data is sent.'))return mergeModel(a,true)
         return
       }
       say(a.id,`Saved ${(r.bytes/1e6).toFixed(0)} MB (${r.precision}) in ${r.folder}. ${r.checks.same_as_adapter} of ${r.checks.prompts} answers match base plus adapter. ${r.warnings.join(' ')}`)

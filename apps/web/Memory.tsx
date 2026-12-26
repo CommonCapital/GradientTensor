@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {api,type Spec} from './client'
 
-type Plan={base_bytes:number,adapter_bytes:number,workspace_bytes:number,planned_bytes:number}
+type Plan={base_bytes:number,adapter_bytes:number,workspace_bytes:number,planned_bytes:number,reduced_bytes?:number}
 export const mib=(n:number)=>(n/1048576).toFixed(1)+' MiB'
 
 export function Memory({job}:{job:Spec}){
@@ -24,7 +24,10 @@ export function Memory({job}:{job:Spec}){
     <h3>GPU memory estimate · {mib(plan.planned_bytes)}</h3>
     <label>Available GPU memory (GiB)<input type="number" min="0" step=".5" value={budget} onChange={e=>change(Number(e.target.value))}/></label>
     <progress max={Math.max(1,budget*2**30)} value={plan.planned_bytes}/>
-    {plan.planned_bytes>budget*2**30&&<p role="alert">Estimate exceeds your budget. Try a smaller model or group.</p>}
+    {(plan.reduced_bytes&&plan.planned_bytes>.9*budget*2**30)?plan.reduced_bytes>budget*2**30?
+      <p role="alert">Estimate exceeds your budget even in memory-saving mode ({mib(plan.reduced_bytes)}). Try a smaller model or group.</p>:
+      <p>This run will use memory-saving mode, estimated at {mib(plan.reduced_bytes)}. Steps take a little longer and results are the same.</p>:
+      plan.planned_bytes>budget*2**30&&<p role="alert">Estimate exceeds your budget. Try a smaller model or group.</p>}
     <details><summary>Estimate breakdown</summary>
       <p>Base × 2 for reload verification · {mib(2*plan.base_bytes)}<br/>
       Adapter, gradients and optimizer · {mib(plan.adapter_bytes)}<br/>

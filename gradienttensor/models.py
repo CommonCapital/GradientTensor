@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from . import local
-from .core import QWEN, chat, digest, imported
+from .core import QWEN, QWEN3, QWENS, chat, digest, imported, thinks
 from .store import ROOT
 
 
@@ -21,16 +21,23 @@ QWEN_REPO = 'Qwen/Qwen2.5-0.5B-Instruct'
 QWEN_REVISION = '7ae557604adf67be50417f59c2c2f167def9a775'
 PINS = {'distilgpt2':('distilbert/distilgpt2','2290a62682d06624634c1f46a6ad5be0f47f38aa'),
         'smollm2':('HuggingFaceTB/SmolLM2-135M','93efa2f097d58c2a74874c7e644dbc9b0cee75a2'),
-        QWEN:(QWEN_REPO,QWEN_REVISION)}
+        QWEN:(QWEN_REPO,QWEN_REVISION),
+        QWEN3:('Qwen/Qwen3-0.6B','c1899de289a04d12100db370d81485cdf75e47ca')}
 # What the pinned chat template puts around one user message. The studio counts tokens with it because it
 # may run without transformers; training always applies the template itself.
 QWEN_CHAT = ('<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n'
              '<|im_start|>user\n','<|im_end|>\n<|im_start|>assistant\n')
 
 
-def qwen_text(text, history=()):
-    """render() for Qwen without its tokenizer, for counting tokens in the studio."""
+# With thinking turned off, Qwen3's template puts an empty block before the answer, but not before earlier replies.
+NO_THINKING = '<think>\n\n</think>\n\n'
+
+
+def qwen_text(text, history=(), model=QWEN):
+    """render() for the built-in Qwen models without their tokenizer, for counting tokens in the studio."""
     before,after=QWEN_CHAT
+    if thinks(model):  # Qwen3 has no default system message.
+        return ''.join(f'<|im_start|>{t.role}\n{t.content}<|im_end|>\n' for t in history)+'<|im_start|>user\n'+text+after+NO_THINKING
     if not history:
         return before+text+after
     if history[0].role=='system':
@@ -162,23 +169,26 @@ QWEN_FILES = ['config.json','generation_config.json','model.safetensors','tokeni
               'tokenizer_config.json','vocab.json','merges.txt','LICENSE']
 
 
-def qwen_snapshot():
+def qwen_snapshot(model=QWEN):
     from huggingface_hub import snapshot_download
-    return Path(snapshot_download(QWEN_REPO,revision=QWEN_REVISION,token=False,allow_patterns=QWEN_FILES))
+    repo,revision=PINS[model]
+    return Path(snapshot_download(repo,revision=revision,token=False,allow_patterns=QWEN_FILES))
 
 
-def qwen(folder, quantized, reload=False):
-    """Pinned Qwen2.5-0.5B-Instruct."""
-    model,tok=decoder(folder,quantized,reload,qwen_snapshot,QWEN_FILES,dict(repo=QWEN_REPO,revision=QWEN_REVISION))
+def qwen(folder, quantized, reload=False, name=QWEN):
+    """Pinned Qwen2.5-0.5B-Instruct or Qwen3-0.6B."""
+    repo,revision=PINS[name]
+    locate=qwen_snapshot if name==QWEN else lambda:qwen_snapshot(name)
+    model,tok=decoder(folder,quantized,reload,locate,QWEN_FILES,dict(repo=repo,revision=revision))
     if not tok.chat_template:
         raise ValueError('Missing chat template')
     # Exported adapters name the public base, not a folder on this machine.
-    model.name_or_path=model.config._name_or_path=QWEN_REPO
+    model.name_or_path=model.config._name_or_path=repo
     return model,tok
 
 
 def local_decoder(folder, model, quantized, reload=False):
-    """A Llama-style or Qwen2 model imported from disk. Its name replaces the local path in exported adapters."""
+    """A Llama-style or Qwen model imported from disk. Its name replaces the local path in exported adapters."""
     source=dict(name=local.info().get(model,{}).get('name','Imported model'),family=model.split('-')[0],chat=chat(model))
     return decoder(folder,quantized,reload,lambda:local.verify(model),local.REQUIRED+local.OPTIONAL,source)
 
@@ -240,8 +250,8 @@ def decoder(folder, quantized, reload, locate, files, source):
 
 def saved(folder, model, quantized=False):
     """Load the frozen base stored inside a run directory."""
-    if model==QWEN:
-        return qwen(folder,quantized,reload=True)
+    if model in QWENS:
+        return qwen(folder,quantized,reload=True,name=model)
     if model=='smollm2':
         return smollm(folder,quantized,reload=True)
     if imported(model):
@@ -249,11 +259,16 @@ def saved(folder, model, quantized=False):
     return load(folder/'base')
 
 
-def render(tok, model, objective, text, history=()):
-    """Exact text the model sees before its answer. Training, evaluation and the playground share it."""
+def render(tok, model, objective, text, history=(), final=True):
+    """Exact text the model sees before its answer. Training, evaluation and the playground share it.
+
+    final=False gives the text before a reply that is not the last one, which can differ (see NO_THINKING).
+    """
     if chat(model):
         messages=[dict(role=t.role,content=t.content) for t in history]+[dict(role='user',content=text)]
         options=dict(date_string=local.DATE) if imported(model) else {}
+        if thinks(model) and final:
+            options['enable_thinking']=False
         return tok.apply_chat_template(messages,tokenize=False,add_generation_prompt=True,**options)
     if history:
         raise ValueError('Conversations need a chat model')
