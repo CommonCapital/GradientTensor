@@ -75,7 +75,7 @@ def test_ids_state_what_a_model_can_do(tmp_path):
     Spec(model=plain,rows=single(),objective='grpo',reward=Reward(group=2,tokens=2))
     with pytest.raises(ValueError,match='chat model'):
         Spec(model=plain,rows=pairs())
-    for bad in ('llama-'+'a'*63,'llama-chat-../x','mistral-'+'a'*64,plain+'/..'):
+    for bad in ('llama-'+'a'*63,'llama-chat-../x','mamba-'+'a'*64,plain+'/..'):
         with pytest.raises(ValueError):
             Spec(model=bad,rows=single())
 

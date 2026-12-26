@@ -24,7 +24,7 @@ LLAMA_LAYERS = ('q_proj','k_proj','v_proj','o_proj','gate_proj','up_proj','down_
 
 
 # Models imported from disk (local.py). The ID says what they can do, so a job can be checked without the files.
-IMPORTED = r'(?:llama|qwen2|qwen3)(?:-chat)?-[a-f0-9]{64}'
+IMPORTED = r'(?:llama|qwen2|qwen3|mistral|gemma3)(?:-chat)?-[a-f0-9]{64}'
 
 
 def imported(model):
@@ -146,7 +146,7 @@ class Spec(Strict):
     @model_validator(mode='after')
     def check_objective(self):
         if self.method=='qlora' and (not decoder(self.model) or self.objective!='sft'):
-            raise ValueError('QLoRA requires SmolLM2, Qwen or an imported Llama or Qwen model, and supervised fine-tuning')
+            raise ValueError('QLoRA requires SmolLM2, Qwen or an imported model other than GPT-2, and supervised fine-tuning')
         if not chat(self.model) and any(r.history for r in self.rows):
             raise ValueError('Conversations need a chat model, such as Qwen2.5-0.5B Instruct.')
         if thinks(self.model) and any(tag in text for r in self.rows for text in [r.completion]+[t.content for t in r.history if t.role=='assistant']
@@ -157,7 +157,7 @@ class Spec(Strict):
                 raise ValueError('Rewards require GRPO')
         else:
             if self.reward is None or not (self.model in REINFORCE or imported(self.model)):
-                raise ValueError('GRPO requires DistilGPT2, Qwen or an imported Llama or Qwen model, and a reward configuration')
+                raise ValueError('GRPO requires DistilGPT2, Qwen or an imported model other than GPT-2, and a reward configuration')
             for i,row in enumerate(self.rows,1):
                 try:
                     parse(row.completion,self.reward.template)

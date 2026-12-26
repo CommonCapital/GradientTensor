@@ -188,7 +188,7 @@ def qwen(folder, quantized, reload=False, name=QWEN):
 
 
 def local_decoder(folder, model, quantized, reload=False):
-    """A Llama-style or Qwen model imported from disk. Its name replaces the local path in exported adapters."""
+    """A model imported from disk. Its name replaces the local path in exported adapters."""
     source=dict(name=local.info().get(model,{}).get('name','Imported model'),family=model.split('-')[0],chat=chat(model))
     return decoder(folder,quantized,reload,lambda:local.verify(model),local.REQUIRED+local.OPTIONAL,source)
 
@@ -201,6 +201,11 @@ def place(source, target):
         shutil.copyfile(source,target)
 
 
+def compute(name):
+    """Precision of 4-bit layers while they compute. Activations of Gemma 3 can exceed the FP16 range."""
+    return 'float32' if name.startswith('gemma3') else 'float16'
+
+
 def decoder(folder, quantized, reload, locate, files, source):
     """Load a model for training from the folder locate() returns, or from a run directory.
 
@@ -209,7 +214,7 @@ def decoder(folder, quantized, reload, locate, files, source):
     QLoRA runs store the quantized base instead, as for SmolLM2.
     """
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, GenerationConfig
+    from transformers import AutoModelForCausalLM, BitsAndBytesConfig, GenerationConfig
 
     base=folder/'base'
     path=base
@@ -223,7 +228,7 @@ def decoder(folder, quantized, reload, locate, files, source):
         if quantized:
             options['quantization_config']=BitsAndBytesConfig(
                 load_in_4bit=True,bnb_4bit_quant_type='nf4',
-                bnb_4bit_compute_dtype=torch.float16,bnb_4bit_use_double_quant=True)
+                bnb_4bit_compute_dtype=getattr(torch,compute(local.family(path))),bnb_4bit_use_double_quant=True)
         else:
             base.mkdir()
             for name in files:
@@ -233,8 +238,8 @@ def decoder(folder, quantized, reload, locate, files, source):
         (folder/'source.json').write_text(json.dumps(source))
     model=AutoModelForCausalLM.from_pretrained(path,local_files_only=True,**options,
         use_safetensors=True,trust_remote_code=False,dtype=torch.float32)
-    tok=AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
-    if len(tok)>model.config.vocab_size or tok.eos_token_id is None:
+    tok=local.tokenizer(path)
+    if not local.fits(tok,model.config.vocab_size) or tok.eos_token_id is None:
         raise ValueError('Incompatible tokenizer')
     # The published defaults (repetition penalty 1.1, top-k 20, temperature 0.7) would silently apply to
     # greedy evaluation and GRPO rollouts. Callers set every decoding option themselves.
@@ -264,8 +269,10 @@ def render(tok, model, objective, text, history=(), final=True):
 
     final=False gives the text before a reply that is not the last one, which can differ (see NO_THINKING).
     """
+    if model.startswith('gemma3-') and any(local.IMAGE in t for t in [text]+[h.content for h in history]):
+        raise ValueError(f'Remove {local.IMAGE} from the text. This model reads text only')
     if chat(model):
-        messages=[dict(role=t.role,content=t.content) for t in history]+[dict(role='user',content=text)]
+        messages=local.conversation(model.split('-')[0],text,history)
         options=dict(date_string=local.DATE) if imported(model) else {}
         if thinks(model) and final:
             options['enable_thinking']=False

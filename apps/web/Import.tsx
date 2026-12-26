@@ -7,7 +7,7 @@ export function Import({done}:{done:(id:string)=>Promise<void>}){
   const [error,warn]=useState('')
   return <div className="hub">
     <h3>Import from this computer</h3>
-    <p>Choose a folder with a Llama-style, Qwen2, Qwen3 or GPT-2 model: config.json, tokenizer.json and one model.safetensors. The studio copies and checks the files. Nothing is uploaded.</p>
+    <p>Choose a folder with a Llama-style, Qwen2, Qwen3, Mistral, Gemma 3 (270M or 1B) or GPT-2 model: config.json, tokenizer.json and one model.safetensors. The studio copies and checks the files. Nothing is uploaded.</p>
     <form onSubmit={async e=>{
       e.preventDefault();lock(true);warn('')
       try{await done((await api<{id:string}>('models',{path:path.trim()})).id);edit('')}

@@ -2,20 +2,22 @@ import json
 import os
 import platform
 import sys
-from . import devices, checkpoints, checks, evaluation, card
+from . import local, devices, checkpoints, checks, evaluation, card
 import time
 from importlib.metadata import version
 
 from .answers import Writer
 from .core import QWENS, Spec, digest, imported
 from .memory import estimate, tight
-from .models import smollm, qwen, local_decoder, place, saved, render, demo, fingerprint, load
+from .models import compute, smollm, qwen, local_decoder, place, saved, render, demo, fingerprint, load
 from .store import ROOT, connect, event, finish, worker_lock
 
 
 def encode(tok, row, limit, model='demo', objective='sft'):
     prompt = tok.encode(render(tok,model,objective,row.prompt,row.history), add_special_tokens=False)
-    answer = tok.encode(row.completion, add_special_tokens=False) + [tok.eos_token_id]
+    answer = local.reply(tok,model,prompt,row.completion) + [tok.eos_token_id]
+    if imported(model) and local.IMAGE in row.completion:
+        raise ValueError(f'Remove {local.IMAGE} from the answers. This model reads text only')
     if not prompt or len(prompt + answer) > limit:
         raise ValueError(f'Empty prompt tokens or example exceeds {limit} tokens')
     labels = [-100]*len(prompt)
@@ -23,7 +25,7 @@ def encode(tok, row, limit, model='demo', objective='sft'):
     for i,turn in enumerate(row.history):
         if turn.role=='assistant':
             start = len(tok.encode(render(tok,model,objective,row.history[i-1].content,row.history[:i-1],final=False),add_special_tokens=False))
-            reply = tok.encode(turn.content, add_special_tokens=False) + [tok.eos_token_id]
+            reply = local.reply(tok,model,prompt[:start],turn.content) + [tok.eos_token_id]
             if prompt[start:start+len(reply)] != reply:
                 raise ValueError('An earlier reply could not be located in the chat format')
             labels[start:start+len(reply)] = reply
@@ -259,7 +261,7 @@ def train(db, job):
         mps_sampled_bytes=max(mps_samples,default=None),split_hash=digest((folder/'splits.json').read_bytes()),
         settings=dict(spec.model_dump(exclude={'rows','reward'}),**lora),method=spec.method,memory=estimate(spec),train_peak_bytes=train_peak,
         reserved_bytes=torch.cuda.max_memory_reserved() if device=='cuda' else None,
-        quantization=dict(format='NF4',double_quant=True,compute='float16',
+        quantization=dict(format='NF4',double_quant=True,compute=compute(spec.model),
                           bitsandbytes=version('bitsandbytes')) if quant else None,
         objective=spec.objective,reward=spec.reward.model_dump() if spec.reward else None,
         trainer=version('trl') if spec.reward else 'torch',model=spec.model,steps=spec.steps,job=job,

@@ -22,7 +22,7 @@ Open the printed link and run the commands from the repository root. For a first
 | Qwen3-0.6B | Yes | Yes | Yes |
 | SmolLM2-135M | Yes | Yes | No |
 | DistilGPT2 | Yes | No | Yes |
-| Imported Llama-style, Qwen2 and Qwen3 models | Yes | Yes | Yes |
+| Imported Llama-style, Qwen2, Qwen3, Mistral and Gemma 3 models | Yes | Yes | Yes |
 | Public or local GPT-2 snapshots | Yes | No | No |
 
 Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows is untested.
@@ -70,9 +70,12 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 
 In **Models → Import from this computer**, enter the full path of a model folder, or run `gradienttensor import-model DIRECTORY`, which prints the model ID as JSON. This needs the full installation, not only the lightweight studio. A folder inside the Hugging Face cache (`…/snapshots/<revision>`) works as it is.
 
-- **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2), `qwen2` (Qwen2 and Qwen2.5) and `qwen3` (Qwen3 without mixture of experts), plus GPT-2. Other types, such as Mistral and Gemma, are refused.
+- **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2), `qwen2` (Qwen2 and Qwen2.5), `qwen3` (Qwen3 without mixture of experts), `mistral` and `gemma3_text` (Gemma 3 270M and 1B), plus GPT-2. Other types are refused, including Gemma 3 models that read images (4B and larger).
 - **Files:** config.json, tokenizer.json and one model.safetensors up to 5 GB with 16-bit or 32-bit weights. Weights split into several files, quantized weights and models with custom code are refused.
 - **Chat format:** the import tests whether the model's own chat template can be used for training. If it can, prompts use it and conversations are supported. If not, prompts are sent as plain text; the Models page says which applies.
+- **Mistral:** many Mistral chat formats refuse a system message or move it to the last question. Here it is always placed before the first question. Mistral 7B is published as several files of 14.5 GB together, which is above the import limits; smaller models of this type work.
+- **Older Llama and Mistral tokenizers:** those that add a space before text are supported; replies are encoded as they stand in the conversation, without that space.
+- **Gemma 3:** `<end_of_turn>` ends each reply. 4-bit layers compute in FP32, because Gemma's values can exceed the FP16 range (103,000 measured in the 270M model, against a limit of 65,504); this is slower. Google's Gemma terms apply to the model and to adapters or merged models you share.
 - **Checks:** tensor names and shapes must match config.json. The ID contains a hash of every file, and training stops if a file changed.
 - **Disk:** the import makes one copy in `GT_HOME/models`. LoRA runs share it instead of copying it again where the file system allows. To remove an import, delete its folder there; finished runs keep working.
 - **Memory:** weights are computed in FP32, and the reload check briefly needs two copies. A model with 1 billion parameters needs about 8 GB plus workspace. See the estimate in Training.

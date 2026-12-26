@@ -1,4 +1,4 @@
-"""Import Llama-style, Qwen2 and Qwen3 models from a folder on this computer.
+"""Import Llama-style, Qwen, Mistral and Gemma 3 models from a folder on this computer.
 
 The studio reads configuration, tensor headers and the chat template without a training backend. Only
 import_folder() needs torch and transformers. Nothing here runs code from the model folder.
@@ -15,7 +15,10 @@ from pathlib import Path
 from . import store
 from .core import chat, digest, imported
 
-FAMILIES = ('llama','qwen2','qwen3')
+# model_type in config.json -> family in the model ID
+FAMILIES = {'llama':'llama','qwen2':'qwen2','qwen3':'qwen3','mistral':'mistral','gemma3_text':'gemma3'}
+# Gemma's tokenizer has this token although its text models have no input for it.
+IMAGE = '<image_soft_token>'
 REQUIRED = ('config.json','model.safetensors','tokenizer.json')
 OPTIONAL = ('generation_config.json','tokenizer_config.json','special_tokens_map.json','chat_template.jinja','LICENSE')
 WEIGHTS = 5_000_000_000
@@ -78,7 +81,7 @@ def configuration(path):
     """Checked config.json. Limits keep a wrong or hostile file from allocating huge tensors."""
     c = json.loads((path/'config.json').read_text())
     if c.get('model_type') not in FAMILIES:
-        raise ValueError(f'Unsupported model type: {str(c.get("model_type"))[:40]}. Use a GPT-2, Llama-style, Qwen2 or Qwen3 model')
+        raise ValueError(f'Unsupported model type: {str(c.get("model_type"))[:40]}. Use a GPT-2, Llama-style, Qwen2, Qwen3 or Mistral model, or a text-only Gemma 3 model (270M or 1B)')
     if c.get('auto_map') or c.get('quantization_config'):
         raise ValueError('Models with custom code or quantized weights are not supported')
     for key,limit in (('num_hidden_layers',80),('hidden_size',8192),('intermediate_size',65536),
@@ -144,8 +147,73 @@ def _compiled(path):
 def chat_text(path, text, history=()):
     """models.render() for an imported chat model without its tokenizer, for counting tokens in the studio."""
     compiled,tokens = _compiled(str(path))
+    return compiled.render(messages=conversation(family(path),text,history),add_generation_prompt=True,date_string=DATE,tools=None,documents=None,**tokens)
+
+
+def family(path):
+    """Read directly: configuration() refuses the 4-bit base that QLoRA runs save."""
+    return FAMILIES[json.loads((Path(path)/'config.json').read_text())['model_type']]
+
+
+def conversation(kind, text, history=()):
+    """Messages for a chat template, whose last one is the question."""
     messages = [dict(role=t.role,content=t.content) for t in history]+[dict(role='user',content=text)]
-    return compiled.render(messages=messages,add_generation_prompt=True,date_string=DATE,tools=None,documents=None,**tokens)
+    if kind=='mistral' and messages[0]['role']=='system':
+        # Some Mistral formats refuse a system message and others move it to the last question, which would
+        # change the text before every earlier reply. Its place in a single question is the same as here.
+        first = messages.pop(0)
+        messages[0]['content'] = first['content']+'\n\n'+messages[0]['content']
+    return messages
+
+
+def tokenizer(path):
+    """The model's own tokenizer, with the token that ends a reply as its end token."""
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
+    # Gemma replies end with <end_of_turn>, but some copies name <eos>, which only ends documents.
+    if family(path)=='gemma3' and '<end_of_turn>' in (template(Path(path)) or '') and '<end_of_turn>' in tok.get_vocab():
+        tok.eos_token = '<end_of_turn>'
+    return tok
+
+
+def use_tokenizer_json(path):
+    """Llama tokenizers that set add_prefix_space are rebuilt from tokenizer.model, which is not imported.
+
+    tokenizer.json states the same rule, so the setting is removed from the copy if the two agree.
+    """
+    file = path/'tokenizer_config.json'
+    settings = json.loads(file.read_text()) if file.is_file() else {}
+    if settings.get('tokenizer_class') not in ('LlamaTokenizer','LlamaTokenizerFast') or settings.get('add_prefix_space') is None:
+        return
+    from tokenizers import Tokenizer
+    first = Tokenizer.from_file(str(path/'tokenizer.json')).encode('a',add_special_tokens=False).tokens[:1]
+    if bool(first and first[0].startswith('\u2581'))!=bool(settings.pop('add_prefix_space')):
+        raise ValueError('tokenizer.json and tokenizer_config.json disagree about add_prefix_space')
+    file.write_text(json.dumps(settings,indent=2,ensure_ascii=False))
+
+
+def continues(line, last, added):
+    """Whether text after this prompt token must be encoded as a continuation.
+
+    SentencePiece-style tokenizers put a space token before any text encoded alone, and after added tokens,
+    but not in the middle of a text. `line` is an encoded line break: two tokens if a space is added.
+    """
+    return len(line)==2 and last not in added
+
+
+def reply(tok, model, prompt, text):
+    """Token IDs of a reply as they follow these prompt tokens in the chat format."""
+    encode = lambda x:tok.encode(x,add_special_tokens=False)
+    if imported(model) and chat(model) and prompt:
+        line = encode('\n')
+        if continues(line,prompt[-1],set(tok.get_added_vocab().values())):
+            return encode('\n'+text)[len(line):]
+    return encode(text)
+
+
+def fits(tok, vocabulary):
+    """Whether every token has an input in the model, apart from Gemma's unused image token."""
+    return len(tok)<=vocabulary or (len(tok)==vocabulary+1 and tok.convert_ids_to_tokens(vocabulary)==IMAGE)
 
 
 def leading_bos(tok):
@@ -164,7 +232,7 @@ def supports_chat(path, tok):
     text = template(path)
     if not text or ('strftime_now' in text and 'date_string' not in text):
         return False
-    model = configuration(path)['model_type']+'-chat-'+'0'*64
+    model = family(path)+'-chat-'+'0'*64
     turns = [Turn(role='system',content='Be brief.'),Turn(role='user',content='First question?'),
              Turn(role='assistant',content='First answer.')]
     try:
@@ -181,10 +249,11 @@ def supports_chat(path, tok):
 def check_weights(path):
     """Compare tensor names and shapes with the architecture, without loading the weights."""
     import torch
-    from transformers import AutoConfig, LlamaForCausalLM, Qwen2ForCausalLM, Qwen3ForCausalLM
+    from transformers import AutoConfig, Gemma3ForCausalLM, LlamaForCausalLM, MistralForCausalLM, Qwen2ForCausalLM, Qwen3ForCausalLM
     config = AutoConfig.from_pretrained(path,local_files_only=True,trust_remote_code=False)
     # Chosen before entering the meta device: importing model code inside it fails on some installations.
-    architecture = dict(llama=LlamaForCausalLM,qwen2=Qwen2ForCausalLM,qwen3=Qwen3ForCausalLM)[config.model_type]
+    architecture = dict(llama=LlamaForCausalLM,qwen2=Qwen2ForCausalLM,qwen3=Qwen3ForCausalLM,mistral=MistralForCausalLM,
+                        gemma3_text=Gemma3ForCausalLM)[config.model_type]
     with torch.device('meta'):
         model = architecture(config)
     wanted = {k:tuple(v.shape) for k,v in model.state_dict().items()}
@@ -199,7 +268,6 @@ def check_weights(path):
 
 def import_folder(source):
     """Copy, check and register. The ID holds the family, whether chat works, and a hash of every file."""
-    from transformers import AutoTokenizer
     from .models import fingerprint
     source = Path(source)
     files = {}
@@ -229,15 +297,16 @@ def import_folder(source):
         config = configuration(path)
         if (path/'tokenizer_config.json').is_file() and json.loads((path/'tokenizer_config.json').read_text()).get('auto_map'):
             raise ValueError('Models with custom code are not supported')
-        tok = AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
+        use_tokenizer_json(path)
+        tok = tokenizer(path)
         if not tok.is_fast or tok.eos_token_id is None:
             raise ValueError('The tokenizer needs tokenizer.json and an end token')
-        if len(tok)>config['vocab_size']:
+        if not fits(tok,config['vocab_size']):
             raise ValueError('The tokenizer has more tokens than the model')
         talks = supports_chat(path,tok)
         shutil.copyfile(files['model.safetensors'],path/'model.safetensors')
         check_weights(path)
-        key = config['model_type']+('-chat-' if talks else '-')+digest(json.dumps(fingerprint(path)).encode())
+        key = family(path)+('-chat-' if talks else '-')+digest(json.dumps(fingerprint(path)).encode())
         if not (models/key).exists():
             path.rename(models/key)
     remember(key,name=display_name(source),bos='' if talks else leading_bos(tok))
@@ -250,7 +319,7 @@ def verify(model):
     path = folder(model)
     if not path.is_dir():
         raise ValueError('This model is not on this computer. Import it first')
-    if digest(json.dumps(fingerprint(path)).encode())!=model[-64:] or configuration(path)['model_type']!=model.split('-')[0]:
+    if digest(json.dumps(fingerprint(path)).encode())!=model[-64:] or family(path)!=model.split('-')[0]:
         raise ValueError('Model snapshot changed')
     return path
 

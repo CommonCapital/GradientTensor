@@ -196,11 +196,15 @@ def loaded(path,model):
             names=dict(eos_token=PreTrainedTokenizerFast(tokenizer_file=str(path/'tokenizer.json')).convert_ids_to_tokens(net.config.eos_token_id))
         tok=PreTrainedTokenizerFast(tokenizer_file=str(path/'tokenizer.json'),model_input_names=GPT2_INPUTS,**names)
     else:
-        tok=AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
+        tok=local.tokenizer(path) if net.config.model_type in local.FAMILIES else AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
     published=net.generation_config
     # Published sampling defaults (Qwen: temperature 0.7, repetition penalty 1.1) would make the exported
     # model answer differently from every score in the studio. End tokens are kept.
-    net.generation_config=GenerationConfig(bos_token_id=published.bos_token_id,eos_token_id=published.eos_token_id or tok.eos_token_id,
+    ends=published.eos_token_id if isinstance(published.eos_token_id,list) else [published.eos_token_id]
+    ends=[e for e in ends if e is not None]
+    if tok.eos_token_id not in ends:
+        ends.append(tok.eos_token_id)
+    net.generation_config=GenerationConfig(bos_token_id=published.bos_token_id,eos_token_id=ends if len(ends)>1 else ends[0],
         pad_token_id=published.pad_token_id if published.pad_token_id is not None else tok.eos_token_id)
     return net.eval(),tok
 

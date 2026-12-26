@@ -469,7 +469,7 @@ def models(args):
             sft=['lora']+(['qlora'] if decoder(key) else []),grpo=key in REINFORCE or imported(key))
     known=local.info()
     found=[about(k,card.NAMES[k]) for k in BUILTIN]+[about(k,v['name']) for k,v in known.items() if (store.ROOT/'models'/k).is_dir()]
-    return dict(models=found,also='Public GPT-2 snapshots as hf:owner/name@commit, supervised LoRA only. Import Llama-style, Qwen2 and Qwen3 folders with: gradienttensor import-model FOLDER')
+    return dict(models=found,also='Public GPT-2 snapshots as hf:owner/name@commit, supervised LoRA only. Import Llama-style, Qwen, Mistral and Gemma 3 folders with: gradienttensor import-model FOLDER')
 
 
 def import_model(args):

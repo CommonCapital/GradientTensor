@@ -250,7 +250,16 @@ def measure(check):
             return dict(status='library')
     else:
         texts=[r.prompt+('' if check.objective=='grpo' else '\n') for r in check.rows]
-    size=lengths(count(texts),count([r.completion for r in check.rows]),
+    answers=[r.completion for r in check.rows]
+    counted=count(answers)
+    if imported(check.model) and chat(check.model):
+        line=reader.encode('\n',add_special_tokens=False).ids
+        added=set(reader.get_added_tokens_decoder())
+        inside=[local.continues(line,(e.ids or [None])[-1],added) for e in reader.encode_batch(texts,add_special_tokens=False)]
+        if any(inside):
+            joined=count(['\n'+a for a in answers])
+            counted=[j-len(line) if i else c for i,j,c in zip(inside,joined,counted)]
+    size=lengths(count(texts),counted,
                  limit,check.tokens if check.objective=='grpo' else None,check.final and check.objective=='grpo')
     return dict(size,status='ready',over=len(size['over']),unreachable=len(size['unreachable']),
                 too_long=[transcript(check.rows[i].history,check.rows[i].prompt)[:300] for i in size['over'][:3]])
