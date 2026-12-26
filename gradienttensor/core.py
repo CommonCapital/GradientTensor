@@ -147,6 +147,12 @@ class Spec(Strict):
     def check_objective(self):
         if self.method=='qlora' and (not decoder(self.model) or self.objective!='sft'):
             raise ValueError('QLoRA requires SmolLM2, Qwen or an imported model other than GPT-2, and supervised fine-tuning')
+        if self.precision=='fast' and self.method=='qlora':
+            raise ValueError('QLoRA already computes in 16 bits. Use precision fast with LoRA')
+        if self.precision=='fast' and self.model.startswith('gemma3'):
+            raise ValueError('Values in Gemma 3 can exceed the 16-bit range. Use precision standard')
+        if self.batching and (self.objective!='sft' or self.accumulation<2):
+            raise ValueError('Batching computes the examples of one update together. It needs supervised fine-tuning and accumulation of 2 or more')
         if not chat(self.model) and any(r.history for r in self.rows):
             raise ValueError('Conversations need a chat model, such as Qwen2.5-0.5B Instruct.')
         if thinks(self.model) and any(tag in text for r in self.rows for text in [r.completion]+[t.content for t in r.history if t.role=='assistant']
@@ -178,6 +184,8 @@ class Spec(Strict):
     dropout: float = Field(default=0., ge=0, le=.5)
     targets: list[str] | None = Field(default=None, min_length=1, max_length=7)  # None means the model's default.
     accumulation: int = Field(default=1, ge=1, le=16)
+    precision: Literal['standard','fast'] = 'standard'  # fast: frozen base in FP16, NVIDIA GPUs only.
+    batching: bool = False  # Compute the examples of one update together where they are short.
 
     @model_validator(mode='after')
     def canonical(self):
@@ -198,7 +206,7 @@ class Spec(Strict):
         """Leave later settings out while unused. Checkpoints and Kaggle runs store a hash of this output,
         so a job that does not use them must serialize exactly as it did before they existed."""
         data=handler(self)
-        for name,unused in (('alpha',None),('dropout',0),('targets',None),('accumulation',1)):
+        for name,unused in (('alpha',None),('dropout',0),('targets',None),('accumulation',1),('precision','standard'),('batching',False)):
             if name in data and data[name]==unused:
                 del data[name]
         return data

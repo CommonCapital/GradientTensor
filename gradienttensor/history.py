@@ -85,6 +85,14 @@ class Report(BaseModel):
     data: DataChecks | None=None
     progress: list[Point] = Field(default=[],max_length=100)
 
+    @model_validator(mode='after')
+    def stages(self):
+        # Not a declared field: filling it in would make a stored older report differ from the same report imported again.
+        found=(self.model_extra or {}).get('stage_seconds')
+        if found is not None and not (isinstance(found,dict) and len(found)<=20 and all(len(k)<=30 and type(v) in (int,float) and v>=0 for k,v in found.items())):
+            raise ValueError('Invalid stage_seconds')
+        return self
+
 
 class Result(BaseModel):
     report: Report

@@ -7,7 +7,10 @@ const parts=(model:string):[string,string][]=>llama(model)?
 const usual=(model:string)=>llama(model)?['q_proj','v_proj']:['c_attn']
 
 /** Layer names differ between model families, so a choice made for one cannot carry over to the other. */
-export const withModel=(spec:Spec,model:string):Spec=>({...spec,model,targets:llama(model)===llama(spec.model)?spec.targets:null})
+/** 16-bit training needs LoRA, and values in Gemma 3 can exceed the 16-bit range. */
+export const canBeFast=(spec:Spec)=>spec.method==='lora'&&!spec.model.startsWith('gemma3')
+
+export const withModel=(spec:Spec,model:string):Spec=>({...spec,model,precision:canBeFast({...spec,model})?spec.precision:'standard',targets:llama(model)===llama(spec.model)?spec.targets:null})
 
 export function passes(spec:Spec,train:number){
   const groups=spec.accumulation??1
@@ -27,13 +30,19 @@ export function Lora({spec,set}:{spec:Spec,set:(s:Spec)=>void}){
       <label>LoRA dropout<input required type="number" min="0" max="0.5" step="any"
         value={number(spec.dropout??0)} onChange={e=>set({...spec,dropout:e.target.valueAsNumber})}/></label>
       <label>{rl?'Prompt groups per update':'Examples per update'}<input required type="number" min="1" max="16" step="1"
-        value={number(spec.accumulation??1)} onChange={e=>set({...spec,accumulation:e.target.valueAsNumber})}/></label>
+        value={number(spec.accumulation??1)} onChange={e=>set({...spec,accumulation:e.target.valueAsNumber,batching:e.target.valueAsNumber>1&&spec.batching})}/></label>
+      <label>Precision<select value={spec.precision??'standard'} disabled={!canBeFast(spec)}
+        onChange={e=>set({...spec,precision:e.target.value as Spec['precision']})}>
+        <option value="standard">Standard · 32-bit</option><option value="fast">Fast · 16-bit base, NVIDIA GPU</option></select></label>
     </div>
+    {spec.precision==='fast'&&<p>Runs on an NVIDIA GPU or Kaggle only. Uses less memory. Rounding differs from standard, so compare scores before you rely on it.</p>}
+    {!rl&&<label className="check"><input type="checkbox" checked={!!spec.batching} disabled={!((spec.accumulation??1)>1)}
+      onChange={e=>set({...spec,batching:e.target.checked})}/>Compute short examples together · needs 2 or more examples per update</label>}
     <fieldset><legend>Layers to adapt</legend>
       {parts(spec.model).map(([name,title])=><label className="check" key={name}><input type="checkbox" checked={chosen.includes(name)}
         disabled={chosen.length===1&&chosen[0]===name}
         onChange={e=>set({...spec,targets:e.target.checked?[...chosen,name]:chosen.filter(x=>x!==name)})}/>{title} · {name}</label>)}
     </fieldset>
-    {(spec.accumulation??1)>1&&<p>Gradients are averaged over {spec.accumulation} {rl?'prompt groups':'examples'} before each update. Memory use stays about the same, and each update takes about {spec.accumulation} times as long.</p>}
+    {(spec.accumulation??1)>1&&<p>Gradients are averaged over {spec.accumulation} {rl?'prompt groups':'examples'} before each update. Memory use stays about the same, and each update takes {spec.batching?'up to':'about'} {spec.accumulation} times as long.</p>}
   </>
 }

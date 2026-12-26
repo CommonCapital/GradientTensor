@@ -138,6 +138,8 @@ def examine(spec,found):
         warnings.append(f'Only {counts["test"]} test examples, so only large changes can be confirmed. 300 rows give 30.')
     if found['skipped']:
         warnings.append(f'{found["skipped"]} records were left out.')
+    if spec.objective=='sft' and spec.accumulation>1 and not spec.batching and tokens.get('median') and 2*tokens['median']<=tokens['limit']:
+        warnings.append('Most examples are short enough to compute together. Setting batching to true can save time; updates stay the same apart from rounding and dropout.')
     memory=estimate(spec)
     planned=memory and memory['planned_bytes']
     if planned and spec.reward and tight(planned,T4_BYTES):
@@ -343,7 +345,7 @@ def summary(run,saved,examples=0):
     s=evaluation.summarize(r)
     settings=r.get('settings') or {}
     out=dict(run=run['id'],report=r['job'],model=r['model'],objective=r['objective'],method=r['method'],steps=r['steps'],
-        settings={k:settings[k] for k in ('lr','rank','alpha','dropout','targets','accumulation','seed') if k in settings},
+        settings={k:settings[k] for k in ('lr','rank','alpha','dropout','targets','accumulation','precision','batching','seed') if k in settings},
         reward={k:v for k,v in (r.get('reward') or {}).items() if k!='labels'} or None,
         verdict=evaluation.verdict(s['test']),metric=evaluation.metric(r),
         test=dict(before=side(s['test']['before']),after=side(s['test']['after']),
@@ -355,6 +357,7 @@ def summary(run,saved,examples=0):
         validation_loss=[round(r['before']['loss'],4),round(r['after']['loss'],4)],
         progress=[[p['step'],round(p['loss'],4),round(p['accuracy'],3)] for p in s['progress']],
         warnings=s['warnings'],adapter_reload_verified=r['reload_verified'],hardware=r['hardware'],seconds=round(r['seconds']),
+        stage_seconds={k:round(v,1) for k,v in r['stage_seconds'].items()} if r.get('stage_seconds') else None,
         peak_gpu_mib=round(r['peak_bytes']/2**20) if r.get('peak_bytes') else None)
     signal=rollouts(saved['events'])
     if signal:
@@ -380,7 +383,7 @@ def ranking(keys,test):
         r=saved['report']
         splits.add(r.get('split_hash'))
         settings=r.get('settings') or {}
-        row=dict(run=run['id'],model=r['model'],objective=r['objective'],method=r['method'],steps=r['steps'],lr=settings.get('lr'),rank=settings.get('rank'),
+        row=dict(run=run['id'],model=r['model'],objective=r['objective'],method=r['method'],steps=r['steps'],lr=settings.get('lr'),rank=settings.get('rank'),**{k:settings[k] for k in ('precision','batching') if k in settings},
             reward={k:v for k,v in (r.get('reward') or {}).items() if k!='labels'} or None,
             validation=dict(before=round(r['before']['accuracy'],3),after=round(r['after']['accuracy'],3),n=len(r['after']['predictions']),
                             loss=round(r['after']['loss'],4)),seconds=round(r['seconds']))

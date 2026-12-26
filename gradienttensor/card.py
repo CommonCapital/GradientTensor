@@ -76,6 +76,10 @@ def render(report,merged=None):
         lora.append('layers '+', '.join(clean(t) for t in settings['targets']))
     if settings.get('accumulation',1)!=1:
         lora.append(f'{clean(settings["accumulation"])} {"prompt groups" if rl else "examples"} per update')
+    if settings.get('precision')=='fast':
+        lora.append('base in 16-bit precision')
+    if settings.get('batching'):
+        lora.append('short examples batched')
     if lora:
         out.append('- LoRA: '+', '.join(lora))
     if rl and report.get('reward'):

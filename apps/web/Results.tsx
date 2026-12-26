@@ -7,7 +7,8 @@ type Range={correct:number,n:number,low:number,high:number}
 type Summary={warnings:string[],progress:{step:number,loss:number,accuracy:number}[],test:{before:Range,after:Range,improved:number[]|null,regressed:number[]|null,examples:{prompt:string,reference:string,before:string,after:string}[]}}
 const range=(x:Range)=>`${x.correct}/${x.n} · ${Math.round(100*x.low)}–${Math.round(100*x.high)}%`
 type Score={cut?:number|null,loss:number,accuracy:number,predictions:string[]}
-export type Result={report:{parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,split_hash?:string,data?:{budget:number}|null,settings?:{rank?:number,lr?:number,alpha?:number,dropout?:number,targets?:string[],accumulation?:number},method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,reward?:{template:string}|null,reward_scores?:{test:{before:{correctness:number,format:number},after:{correctness:number,format:number}}},model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
+const stages:Record<string,string>={setup:'Loading',scoring:'Scoring',writing:'Writing answers',rewards:'Rewards',learning:'Learning',saving:'Saving',checking:'Final check'}
+export type Result={report:{parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,stage_seconds?:Record<string,number>,split_hash?:string,data?:{budget:number}|null,settings?:{rank?:number,lr?:number,alpha?:number,dropout?:number,targets?:string[],accumulation?:number,precision?:string,batching?:boolean},method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,reward?:{template:string}|null,reward_scores?:{test:{before:{correctness:number,format:number},after:{correctness:number,format:number}}},model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
 export function Results(){
   const [result,set]=useState<Result>()
   const [error,warn]=useState('')
@@ -46,6 +47,8 @@ export function Results(){
       {typeof r.train_peak_bytes==='number'&&<>Through training · {mib(r.train_peak_bytes)}<br/></>}
       {typeof r.reserved_bytes==='number'&&<>Peak reserved · {mib(r.reserved_bytes)}<br/></>}
       {typeof r.memory?.planned_bytes==='number'&&<>Planned · {mib(r.memory.planned_bytes)}</>}</p></>}
+      {r.stage_seconds&&<><h3>Time · {Math.round(r.seconds)} s</h3>
+      <p>{Object.entries(r.stage_seconds).filter(([,v])=>v>=.5).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${stages[k]??k} ${Math.round(v)} s`).join(' · ')}</p></>}
       <h3>{rl?'Group reward':'Training loss'}</h3>
       {rl&&<p>{rollouts.length} {(r.settings?.accumulation??1)>1?'updates':'groups'} · {rollouts.filter(e=>e.flat).length} with identical scores{(r.settings?.accumulation??1)>1?' in every group':''}. Check test accuracy separately.</p>}
       <svg viewBox="0 0 400 140" aria-label={rl?"Reward by update":"Loss by training step"}><polyline fill="none" stroke="#344fcd" strokeWidth="2" points={(rl?rollouts.map(e=>e.reward!):values).map((v,i,series)=>[i*398/Math.max(1,series.length-1),136-v/(rl?1:peak)*132].join(',')).join(' ')}/></svg>

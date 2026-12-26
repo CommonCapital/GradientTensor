@@ -175,6 +175,23 @@ def test_tokenizer_is_fetched_once_and_only_on_request(run,monkeypatch):
     assert asked==['qwen2.5-0.5b']
 
 
+def test_batching_is_suggested_for_short_examples(run,monkeypatch):
+    from gradienttensor import checks
+    real=checks.run
+    def lengths(median):
+        def found(check):
+            out=real(check)
+            return dict(out,tokens=dict(out['tokens'],status='ready',over=0,unreachable=0,limit=512,median=median,longest=median))
+        monkeypatch.setattr(checks,'run',found)
+    run('init','sft-labels','a')
+    advised=lambda *change:any('batching' in w for w in run('check','a/job.json',*change)['warnings'])
+    lengths(80)
+    assert advised('--set','accumulation=4')
+    assert not advised() and not advised('--set','accumulation=4','--set','batching=true')
+    lengths(300)
+    assert not advised('--set','accumulation=4')
+
+
 def test_score(run):
     run('init','grpo-reasoning','a')
     seen=run('score','a/job.json','--reference','42','--candidate','Answer: 42','--candidate','41')

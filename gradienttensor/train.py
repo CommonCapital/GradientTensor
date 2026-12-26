@@ -2,7 +2,7 @@ import json
 import os
 import platform
 import sys
-from . import local, devices, checkpoints, checks, evaluation, card
+from . import local, speed, devices, checkpoints, checks, evaluation, card
 import time
 from importlib.metadata import version
 
@@ -67,6 +67,8 @@ def train(db, job):
     device=devices.resolve(spec,os.getenv('GT_DEVICE','auto'),devices.available(torch))
     event(db,job,device=device)
     mps_samples=[]
+    clock=speed.Clock(torch.cuda.synchronize if device=='cuda' else None)
+    fast=spec.precision=='fast'
     def sample_memory():
         if device=='mps':
             mps_samples.append(torch.mps.current_allocated_memory())
@@ -124,6 +126,8 @@ def train(db, job):
                               bool(spec.reward) and spec.reward.template=='answer-v1')
     gpt2 = base.config.model_type=='gpt2'
     lora = spec.lora()
+    if fast:
+        speed.halve(base)
     model = get_peft_model(base,LoraConfig(task_type='CAUSAL_LM',r=spec.rank,
         lora_alpha=lora['alpha'],lora_dropout=lora['dropout'],target_modules=lora['targets'],
         fan_in_fan_out=gpt2))
@@ -131,6 +135,9 @@ def train(db, job):
         model.to(device)
     params = dict(model.named_parameters())
     initial = {k:p.detach().cpu().clone() for k,p in params.items()}
+    trained = [p for p in params.values() if p.requires_grad]
+    if fast:
+        speed.protect(trained)
     optimizer = torch.optim.AdamW([p for p in params.values() if p.requires_grad],
                                   lr=spec.lr,weight_decay=0)
     def tensor(x):
@@ -145,9 +152,19 @@ def train(db, job):
 
     @torch.no_grad()
     def evaluate(net, split='validation', limit=None):
+        with clock('scoring'):
+            return scored_answers(net,split,limit)
+
+    def scored_answers(net, split, count):
         net.eval()
-        rows = data[split][:limit]
-        losses = [net(tensor(ids),labels=tensor(labels)).loss.item() for ids,labels,_ in rows]
+        rows = data[split][:count]
+        if spec.batching:
+            losses = [0.]*len(rows)
+            for batch in speed.batches([len(ids) for ids,_,_ in rows],limit):
+                for i,loss in zip(batch,speed.losses(net,[rows[i] for i in batch],device).tolist()):
+                    losses[i] = loss
+        else:
+            losses = [net(tensor(ids),labels=tensor(labels)).loss.item() for ids,labels,_ in rows]
         predictions, cut = written(net,rows)
         matches = sum(correct(p,row.completion) for p,row in zip(predictions,splits[split]))
         return dict(loss=sum(losses)/len(losses),predictions=predictions,cut=cut,correct=matches,
@@ -183,7 +200,7 @@ def train(db, job):
             torch.cuda.empty_cache()
             plan = estimate(spec)
             recompute = bool(plan) and tight(plan['planned_bytes'],torch.cuda.get_device_properties(0).total_memory)
-        if not optimize(model,tok,spec,splits['train'],folder,db,job,signature,source,track,recompute):
+        if not optimize(model,tok,spec,splits['train'],folder,db,job,signature,source,track,recompute,clock):
             return
     else:
         signature=checkpoints.signature(folder,spec,device)
@@ -203,20 +220,30 @@ def train(db, job):
                 return
             optimizer.zero_grad(set_to_none=True)
             total = 0.
-            for i in range((step-1)*spec.accumulation,step*spec.accumulation):
-                ids, labels, _ = data['train'][i%len(data['train'])]
-                loss = model(tensor(ids),labels=tensor(labels)).loss/spec.accumulation
-                if not torch.isfinite(loss):
-                    raise ArithmeticError('Nonfinite training loss')
-                loss.backward()
-                total += loss.item()
+            window = [data['train'][i%len(data['train'])] for i in range((step-1)*spec.accumulation,step*spec.accumulation)]
+            # One forward pass per example, or per group of examples that fit one context window together.
+            for batch in speed.batches([len(ids) for ids,_,_ in window],limit) if spec.batching else [[i] for i in range(len(window))]:
+                with clock('learning'):
+                    if spec.batching:
+                        loss = speed.losses(model,[window[i] for i in batch],device).sum()/spec.accumulation
+                    else:
+                        ids, labels, _ = window[batch[0]]
+                        loss = model(tensor(ids),labels=tensor(labels)).loss/spec.accumulation
+                    if not torch.isfinite(loss):
+                        raise ArithmeticError('Nonfinite training loss')
+                    (loss*speed.SCALE if fast else loss).backward()
+                    total += loss.item()
                 sample_memory()
-            torch.nn.utils.clip_grad_norm_(model.parameters(),1.,error_if_nonfinite=True)
-            optimizer.step()
+            with clock('learning'):
+                if fast:
+                    speed.finite(trained)
+                torch.nn.utils.clip_grad_norm_(model.parameters(),1.,error_if_nonfinite=True)
+                optimizer.step()
             sample_memory()
             event(db,job,step=step,loss=total)
             if step%25==0 or step==spec.steps:
-                checkpoints.save(folder,step,model,optimizer,signature)
+                with clock('saving'):
+                    checkpoints.save(folder,step,model,optimizer,signature)
             if step%evaluation.PROGRESS_EVERY==0 and step<spec.steps:
                 track(step)
     changed = [k for k,p in params.items() if not torch.equal(initial[k],p.detach().cpu())]
@@ -238,7 +265,10 @@ def train(db, job):
         (export/'adapter_config.json').write_text(json.dumps(config,indent=2,sort_keys=True))
     tok.save_pretrained(export)
     train_peak = torch.cuda.max_memory_allocated() if device=='cuda' else None
+    clock.switch('checking')
     fresh, tokenizer = saved(folder,spec.model,quant)
+    if fast:
+        speed.halve(fresh)
     restored = PeftModel.from_pretrained(fresh,export)
     if not quant:
         restored.to(device)
@@ -272,6 +302,7 @@ def train(db, job):
         packages={k:version(k) for k in ['torch','transformers','peft']},
         base=fingerprint(folder/'base'),
         config_hash=digest((folder/'job.json').read_bytes()),reload_verified=True)
+    report['stage_seconds'] = clock.report()
     if recompute:
         report['recomputed_activations'] = True
     if spec.reward:

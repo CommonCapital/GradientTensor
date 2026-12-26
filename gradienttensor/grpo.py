@@ -30,13 +30,16 @@ def gpus(available,group,source=None):
     return min(available,saved)
 
 
-def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None,recompute=False):
+def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None,recompute=False,clock=None):
     """recompute: run each layer again for its gradient instead of storing activations. Same result, less memory."""
     from datasets import Dataset
     from transformers import TrainerCallback
     from trl import GRPOConfig, GRPOTrainer
+    from . import speed
 
     cfg=spec.reward
+    clock=clock or speed.Clock()
+    fast=spec.precision=='fast'
     # The run's resolved device, not whatever the host offers: CPU may be selected on a CUDA machine.
     device=signature['device']
     if tok.pad_token is None:
@@ -64,6 +67,10 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None,
             groups.clear()
 
     class Monitor(TrainerCallback):
+        def on_pre_optimizer_step(self,args,state,control,**kwargs):
+            if fast:
+                speed.finite([p for p in model.parameters() if p.requires_grad])
+
         def on_train_begin(self,args,state,control,**kwargs):
             # After TRL has loaded the checkpoint adapter, so a resumed run starts from restored weights.
             if track:
@@ -122,7 +129,27 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None,
             return EpochSampler(data_source=base.data_source,mini_repeat_count=base.mini_repeat_count,
                 batch_size=base.batch_size,repeat_count=base.repeat_count,shuffle=base.shuffle,seed=base.seed)
 
+        def _generate(self,*args,**kwargs):
+            with clock('writing'):
+                return super()._generate(*args,**kwargs)
+
+        def _calculate_rewards(self,*args,**kwargs):
+            with clock('rewards'):
+                return super()._calculate_rewards(*args,**kwargs)
+
+        def _save_checkpoint(self,*args,**kwargs):
+            with clock('saving'):
+                return super()._save_checkpoint(*args,**kwargs)
+
+        def training_step(self,*args,**kwargs):
+            loss=super().training_step(*args,**kwargs)
+            return loss/speed.SCALE if fast else loss
+
         def compute_loss(self,model,*args,**kwargs):
+            loss=self.stored_or_recomputed(model,*args,**kwargs)
+            return loss*speed.SCALE if fast else loss
+
+        def stored_or_recomputed(self,model,*args,**kwargs):
             if not recompute:
                 return super().compute_loss(model,*args,**kwargs)
             # Only around the loss: TRL switches its own setting off for generation and back on with other
@@ -138,5 +165,6 @@ def optimize(model,tok,spec,rows,folder,db,job,signature,source=None,track=None,
                         processing_class=tok,reward_funcs=verifier,callbacks=[Monitor()])
     if trainer.args.world_size!=1:
         raise ValueError('Use one process for GRPO')
-    trainer.train(resume_from_checkpoint=str(source) if source else None)
+    with clock('learning'):
+        trainer.train(resume_from_checkpoint=str(source) if source else None)
     return db.execute('SELECT status FROM jobs WHERE id=?',(job,)).fetchone()[0]!='cancelling'

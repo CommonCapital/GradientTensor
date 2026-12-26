@@ -80,7 +80,7 @@ function Studio(){
       load={d=>apply(d.name?{...d,duplicates:0}:{...data,rows:d.rows})}
       start={()=>{/* Qwen writes one digit per token */const c=qwen&&setup.counting.reward?{...setup.counting,model:job.model,reward:{...setup.counting.reward,tokens:8}}:setup.counting;set(c);configure(c.reward);apply({name:'Counting',rows:c.rows,duplicates:0});navigate('Training')}}
       use={async()=>{
-        const next:Spec={...withModel(job,qwen||imported?job.model:'distilgpt2'),objective:'grpo',method:'lora',reward}
+        const next:Spec={...withModel(job,qwen||imported?job.model:'distilgpt2'),objective:'grpo',method:'lora',batching:false,reward}
         try{
           await api('memory',next)
           set(next);navigate('Training')
@@ -94,7 +94,7 @@ function Studio(){
         if(e.target.value==='grpo')navigate('RL')
         else set({...spec,objective:'sft',reward:null})
       }}><option value="sft">Supervised fine-tuning</option><option value="grpo">GRPO</option></select></label>
-      <label>Parameter update<select aria-label="Parameter update" value={job.method} onChange={e=>set({...spec,method:e.target.value==='qlora'?'qlora':'lora'})}>
+      <label>Parameter update<select aria-label="Parameter update" value={job.method} onChange={e=>set({...spec,method:e.target.value==='qlora'?'qlora':'lora',precision:e.target.value==='qlora'?'standard':spec.precision})}>
         <option value="lora">LoRA · full-precision base</option>
         <option value="qlora" disabled={!quantizable||rl}>QLoRA · 4-bit NF4</option>
       </select></label>

@@ -123,6 +123,12 @@ Steps always count updates, so 100 steps with 4 examples per update reads 400 ex
 
 Layer names are checked against the selected model before a job starts. A resumed run keeps the settings of its original. Checkpoints made before these settings existed resume as before, because unused settings are left out of the saved configuration and its hash.
 
+**Precision:** `fast` keeps the frozen base model in FP16, while the adapter, optimizer and loss stay in FP32. It needs an NVIDIA GPU or Kaggle, works with LoRA only, and halves the memory of the base. `standard`, the default, trains exactly as before. Rounding differs between the two, so compare scores. Gemma 3 is refused because its values can exceed the FP16 range. If a gradient does, the run stops with an error. The speed on a T4 has not been measured yet.
+
+**Batch short examples:** with 2 or more examples per update, fine-tuning can compute them together instead of one by one (`"batching": true` in a job file). Examples of similar length are grouped as long as they fit one context window (512 tokens) with padding, so the memory estimate does not change. Each example keeps the same weight, so the update is the same apart from rounding and the random choices of dropout (GPT-2 models have some built in). It changes nothing for examples longer than half the window. Off by default.
+
+Reports list the seconds spent on each stage: loading, scoring, writing GRPO answers, rewards, learning, saving and the final reload check.
+
 ### This computer
 
 Install training dependencies in the server environment with `python -m pip install -e .` for LoRA. Use `python -m pip install -e '.[rl]'` for GRPO or `python -m pip install -e '.[quant]'` for QLoRA. Install a compatible CUDA-enabled PyTorch build for NVIDIA acceleration. Restart the server after installing packages. The studio checks PyTorch device availability in a separate process when you select This computer. It checks again before launching a job. Choose a compute option below.

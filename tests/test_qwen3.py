@@ -131,7 +131,7 @@ def test_recomputed_activations_change_nothing(tmp_path,monkeypatch,model):
     original=PreTrainedModel.gradient_checkpointing_enable
     monkeypatch.setattr(PreTrainedModel,'gradient_checkpointing_enable',lambda self,**k:(calls.append(k),original(self,**k))[1])
     def run(recompute):
-        monkeypatch.setattr(grpo,'optimize',lambda *a:real(*a[:-1],recompute))
+        monkeypatch.setattr(grpo,'optimize',lambda *a:real(*a[:-2],recompute,a[-1]))
         # Dropout has to repeat the same random choices when a layer runs again.
         job=cli.submit(Spec(model=model,objective='grpo',steps=4,lr=.01,rank=4,dropout=.2,rows=rows,reward=Reward(group=4,tokens=6,temperature=1.)))
         train.run(job)

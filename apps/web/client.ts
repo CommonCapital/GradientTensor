@@ -6,7 +6,7 @@ export const transcript=(prompt:string,history?:Turn[])=>history?.length
 export type Reward={template:'math-v1'|'json-v1'|'label-v1'|'choice-v1'|'answer-v1',correctness:number,format:number,group:number,tokens:number,temperature:number}
 export type Spec={method:'lora'|'qlora',objective:'sft'|'grpo',reward:Reward|null,model:string,steps:number,rank:number,lr:number,seed:number,rows:Pair[],
   // Left out of saved jobs while unused, so older checkpoints still match.
-  alpha?:number|null,dropout?:number,targets?:string[]|null,accumulation?:number}
+  alpha?:number|null,dropout?:number,targets?:string[]|null,accumulation?:number,precision?:'standard'|'fast',batching?:boolean}
 export type Job={id:string,status:string,detail:string}
 export type Run=Job & {checkpoints:number[],path:string,events:{loss?:number,device?:string}[],report?:{before:{loss:number},after:{loss:number}}}
 if(location.hash){

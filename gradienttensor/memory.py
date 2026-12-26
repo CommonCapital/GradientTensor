@@ -41,7 +41,7 @@ def estimate(spec: Spec):
     params,layers,width,vocab = shapes[spec.model]
     per_rank = lora_width(spec.model,width,shape)
     adapter = layers*sum(per_rank[t] for t in spec.lora()['targets'])
-    base = params*4
+    base = params*(2 if spec.precision=='fast' else 4)
     if spec.method=='qlora':
         # Embeddings, a separate output layer and norms remain FP32 after PEFT preparation.
         full = vocab*width*(shape['embeddings'] if shape else 1)+(layers*2+1)*width

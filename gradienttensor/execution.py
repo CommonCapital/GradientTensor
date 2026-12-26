@@ -92,6 +92,8 @@ def cli(*args):
 def push(request,notebook,source=None):
     if request.spec.method=='qlora' and request.accelerator!='gpu':
         raise ValueError('QLoRA requires a Kaggle GPU')
+    if request.spec.precision=='fast' and request.accelerator!='gpu':
+        raise ValueError('Precision fast requires a Kaggle GPU')
     key=uuid.uuid4().hex[:16]
     ref=upload(request.owner,key,request.accelerator=='gpu',notebook,source)
     with store.connect() as db:

@@ -22,6 +22,8 @@ First alpha. Interfaces and file formats can still change.
 - Guide for AI agents (`gradienttensor guide`, AGENTS.md and a Claude skill). Kaggle uploads from the command line need `--accept-upload`.
 - Reports count test answers cut off at the token limit and warn when that may explain a score.
 - Qwen3-0.6B, and import of Qwen3 models, with thinking turned off in training, scoring, GRPO and the playground.
+- Time per stage in reports, and an optional 16-bit mode (`precision: fast`) for LoRA on NVIDIA GPUs.
+- Optional batching of short examples within one fine-tuning update (`batching: true`).
 - Import of Mistral-type models and text-only Gemma 3 models (270M and 1B).
 - Export of a complete model with the adapter merged in, from the adapter library or with `gradienttensor merge`, checked against the adapter before it is saved.
 - Apache-2.0 licence, pinned dependency versions and automated tests.

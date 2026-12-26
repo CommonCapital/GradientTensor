@@ -59,6 +59,7 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
         ['Test match',...([a,b].map(r=>(r.test_after.accuracy*100).toFixed(1)+'%'))],
         ['Rank / alpha / dropout',lora(a),lora(b)],['Adapted layers',layers(a),layers(b)],
         ['Learning rate',...[a,b].map(r=>r.settings?.lr??'—')],['Examples or groups per update',...[a,b].map(r=>r.settings?r.settings.accumulation??1:'—')],
+        ['Precision',...[a,b].map(r=>r.settings?r.settings.precision??'standard':'—')],['Short examples batched',...[a,b].map(r=>r.settings?r.settings.batching?'Yes':'No':'—')],
         ['Answer limit',...[a,b].map(r=>scoring(r)===undefined?'—':scoring(r)+' tokens')],
         ['Reload',a.reload_verified?'Passed':'Unverified',b.reload_verified?'Passed':'Unverified']
       ].map(row=><tr key={row[0]}>{row.map((x,i)=><td key={i}>{x}</td>)}</tr>)}</tbody></table>
