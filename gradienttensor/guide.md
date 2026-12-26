@@ -35,8 +35,8 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 - `data.path` is relative to the job file: CSV, JSONL or Parquet, 10 to 5,000 unique prompts. For conversations use `"messages": "column"` instead of prompt and completion. `"skip": true` leaves out unusable records.
 - One step trains on one example (SFT) or one prompt group (GRPO). `check` reports `passes` over the data; 1 to 3 is a usual start for SFT.
 - Optional: `alpha`, `dropout`, `targets`, `accumulation`. Change any setting for one command with `--set lr=0.0005`.
-- `"precision": "fast"` keeps the frozen base in 16 bits. NVIDIA GPUs and Kaggle only, LoRA only, not Gemma 3. It needs less memory; compare its scores with a `standard` run, because rounding differs.
-- `"batching": true` with `accumulation` of 2 or more computes short examples of one update together (SFT only). The update is the same apart from rounding and dropout, and memory stays within one 512-token example.
+- `"precision": "fast"` keeps the frozen base in 16 bits. NVIDIA GPUs and Kaggle only, LoRA only, not Gemma 3. It needs less memory; compare its scores with a `standard` run, because rounding differs. On a T4 it speeds up learning mainly together with `batching`, not for single short examples.
+- `"batching": true` with `accumulation` of 2 or more computes short examples of one update together (SFT only). The update is the same apart from rounding and dropout, and memory stays within one 512-token example. For 100-token examples on a T4, learning took 45 instead of 70 seconds, and 22 with `fast` as well.
 - `report` shows `stage_seconds`: setup, scoring, writing (GRPO answers), rewards, learning, saving, checking.
 - Data is split 80/10/10 with a fixed rule. Give 300 or more examples, so the test set has at least 30.
 - Prompt and answer together must fit 512 tokens.
