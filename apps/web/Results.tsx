@@ -1,14 +1,17 @@
+import {Line} from './Line'
 import {History} from './History'
 import {api,modelRef,save} from './client'
 import {mib} from './Memory'
 import {useState} from 'react'
+import {Outcome} from './Outcome'
 
 type Range={correct:number,n:number,low:number,high:number}
-type Summary={warnings:string[],progress:{step:number,loss:number,accuracy:number}[],test:{before:Range,after:Range,improved:number[]|null,regressed:number[]|null,examples:{prompt:string,reference:string,before:string,after:string}[]}}
+export type Verdict={result:'improved'|'worse'|'unclear',p:number|null}
+type Summary={verdict:Verdict,warnings:string[],progress:{step:number,loss:number,accuracy:number}[],test:{before:Range,after:Range,improved:number[]|null,regressed:number[]|null,examples:{prompt:string,reference:string,before:string,after:string}[]}}
 const range=(x:Range)=>`${x.correct}/${x.n} · ${Math.round(100*x.low)}–${Math.round(100*x.high)}%`
 type Score={cut?:number|null,loss:number,accuracy:number,predictions:string[]}
 const stages:Record<string,string>={setup:'Loading',scoring:'Scoring',writing:'Writing answers',rewards:'Rewards',learning:'Learning',saving:'Saving',checking:'Final check'}
-export type Result={report:{parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,stage_seconds?:Record<string,number>,split_hash?:string,data?:{budget:number}|null,settings?:{rank?:number,lr?:number,alpha?:number,dropout?:number,targets?:string[],accumulation?:number,precision?:string,batching?:boolean},method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,reward?:{template:string}|null,reward_scores?:{test:{before:{correctness:number,format:number},after:{correctness:number,format:number}}},model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
+export type Result={report:{source?:{revision?:string}|null,parent_job?:string,resumed_from?:number,mps_sampled_bytes?:number,job:string,seconds:number,stage_seconds?:Record<string,number>,split_hash?:string,data?:{budget:number}|null,settings?:{rank?:number,lr?:number,alpha?:number,dropout?:number,targets?:string[],accumulation?:number,precision?:string,batching?:boolean},method?:string,memory?:{planned_bytes:number},peak_bytes?:number,train_peak_bytes?:number,reserved_bytes?:number,objective?:string,reward?:{template:string}|null,reward_scores?:{test:{before:{correctness:number,format:number},after:{correctness:number,format:number}}},model:string,steps:number,hardware:string,before:Score,after:Score,test_before:Score,test_after:Score,reload_verified:boolean},events:{loss?:number,reward?:number,flat?:boolean}[],summary?:Summary}
 export function Results(){
   const [result,set]=useState<Result>()
   const [error,warn]=useState('')
@@ -39,6 +42,7 @@ export function Results(){
     {error&&<p role="alert">{error}</p>}
     {!r?<p>Completed local and directly submitted Kaggle runs appear here. You can also import a notebook report manually.</p>:<>
       <small>{modelRef(r.model)} · {r.steps} STEPS · {r.hardware}</small>
+      {s&&<Outcome key={r.job+'-outcome'} {...s.test} verdict={s.verdict}/>}
       {typeof r.parent_job==='string'&&typeof r.resumed_from==='number'&&<p>Continued from {r.parent_job.slice(0,7)} at step {r.resumed_from}. The chart and runtime cover this continuation.</p>}
       {typeof r.method==='string'&&<p>{r.method.toUpperCase()} · {rl?'GRPO':'SFT'}</p>}
       {typeof r.mps_sampled_bytes==='number'&&<p>Highest sampled Metal tensor allocation · {mib(r.mps_sampled_bytes)}</p>}
@@ -51,7 +55,7 @@ export function Results(){
       <p>{Object.entries(r.stage_seconds).filter(([,v])=>v>=.5).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${stages[k]??k} ${Math.round(v)} s`).join(' · ')}</p></>}
       <h3>{rl?'Group reward':'Training loss'}</h3>
       {rl&&<p>{rollouts.length} {(r.settings?.accumulation??1)>1?'updates':'groups'} · {rollouts.filter(e=>e.flat).length} with identical scores{(r.settings?.accumulation??1)>1?' in every group':''}. Check test accuracy separately.</p>}
-      <svg viewBox="0 0 400 140" aria-label={rl?"Reward by update":"Loss by training step"}><polyline fill="none" stroke="#344fcd" strokeWidth="2" points={(rl?rollouts.map(e=>e.reward!):values).map((v,i,series)=>[i*398/Math.max(1,series.length-1),136-v/(rl?1:peak)*132].join(',')).join(' ')}/></svg>
+      <Line key={r.job} height={140} label={rl?'Reward by update':'Loss by training step'} points={(rl?rollouts.map(e=>e.reward!):values).map((v,i,series)=>[i*398/Math.max(1,series.length-1),136-v/(rl?1:peak)*132])}/>
       <table><thead><tr><th>Metric</th><th>Baseline</th><th>Trained</th></tr></thead>
       <tbody><tr><td>Validation loss</td><td>{r.before.loss.toFixed(3)}</td><td>{r.after.loss.toFixed(3)}</td></tr>
       <tr><td>{r.reward?.template==='answer-v1'?'Test final answer':'Test exact match'}</td>{[r.test_before,r.test_after].map((s,i)=><td key={i}>{(100*s.accuracy).toFixed(1)}%</td>)}</tr>
@@ -62,7 +66,7 @@ export function Results(){
       {!!s?.warnings.length&&<div role="note"><h3>Read this first</h3><ul>{s.warnings.map(w=><li key={w}>{w}</li>)}</ul></div>}
       {!!s?.test.examples.length&&<details><summary>Answers that got worse</summary>{s.test.examples.map((x,i)=><pre key={i}>{x.prompt}{'\n'}expected {x.reference}{'\n'}{x.before||'∅'} → {x.after||'∅'}</pre>)}</details>}
       {s&&s.progress.length>1&&<><h3>Validation during training</h3>
-      <svg viewBox="0 0 400 100" aria-label="Validation loss by step"><polyline fill="none" stroke="#344fcd" strokeWidth="2" points={s.progress.map(p=>[(p.step-s.progress[0].step)*398/Math.max(1,s.progress.at(-1)!.step-s.progress[0].step),96-p.loss/top*92].join(',')).join(' ')}/></svg>
+      <Line key={r.job+'-validation'} height={100} label="Validation loss by step" points={s.progress.map(p=>[(p.step-s.progress[0].step)*398/Math.max(1,s.progress.at(-1)!.step-s.progress[0].step),96-p.loss/top*92])}/>
       <p>{s.progress.map(p=>`step ${p.step}: ${p.loss.toFixed(3)}, ${Math.round(100*p.accuracy)}%`).join(' · ')}</p></>}
       <p>Export reload {r.reload_verified?'verified':'unverified'}</p>
       <button className="secondary" onClick={async()=>{

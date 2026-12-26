@@ -2,7 +2,7 @@
 
 Cards travel with shared adapters, so they never contain dataset examples or generated text.
 """
-from .core import QWEN, QWEN3, chat, thinks
+from .core import QWEN, QWEN3, chat, family, thinks
 from .evaluation import cut_off, metric, summarize
 
 NAMES={'demo':'Tiny GPT-2 (random fixture)','distilgpt2':'DistilGPT2','smollm2':'SmolLM2-135M',QWEN:'Qwen2.5-0.5B Instruct',QWEN3:'Qwen3-0.6B'}
@@ -120,7 +120,8 @@ def render(report,merged=None):
             f"tokenizer=AutoTokenizer.from_pretrained('{repo}'{pin})",
             f"base=AutoModelForCausalLM.from_pretrained('{repo}'{pin})",
             "model=PeftModel.from_pretrained(base,'PATH_TO_THIS_FOLDER')"]
-        out+=['## Use','','```python',*([] if merged else ['from peft import PeftModel']),'from transformers import AutoModelForCausalLM, AutoTokenizer','',*load,
+        out+=['## Use','','```python',*([] if merged else ['from peft import PeftModel']),'from transformers import AutoModelForCausalLM, AutoTokenizer',
+            *(['from gradienttensor import nemotron  # adds this model type to transformers'] if family(model)=='nemotronh' else []),'',*load,
             f'text={separator}',
             "inputs=tokenizer(text,return_tensors='pt',add_special_tokens=False)",
             'print(tokenizer.decode(model.generate(**inputs,max_new_tokens=32,do_sample=False,repetition_penalty=1.0)[0]))','```','']

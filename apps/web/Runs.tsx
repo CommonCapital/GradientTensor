@@ -1,3 +1,5 @@
+import {Line} from './Line'
+import {LocalProgress} from './RunProgress'
 import {Resume} from './Resume'
 import {useState,useEffect,useRef} from 'react'
 import {api,type Job,type Run} from './client'
@@ -31,10 +33,10 @@ export function Runs({finished}:{finished:()=>void}){
   return <section>{error&&<p role="alert">{error}</p>}<h2>Local runs</h2>
     {!jobs.length?<p>No local runs yet.</p>:
     <select value={id} onChange={e=>{show(undefined);select(e.target.value)}}>{jobs.map(j=><option key={j.id} value={j.id}>{j.id.slice(0,10)} · {j.status}</option>)}</select>}
-    {run&&<><p>{run.detail}</p>
+    {run&&<><LocalProgress run={run}/><p>{run.detail}</p>
       {run.events[0]?.device&&<small>DEVICE · {run.events[0].device.toUpperCase()}</small>}
       {losses.length>0&&<><small>TRAINING LOSS · {losses.at(-1)?.toFixed(4)}</small>
-      <svg viewBox="0 0 400 160"><polyline fill="none" stroke="#385adf" strokeWidth="2" points={losses.map((v,i)=>[i*398/Math.max(1,losses.length-1),155-v/peak*150].join(',')).join(' ')}/></svg></>}
+      <Line key={run.id} height={160} label="Training loss by step" points={losses.map((v,i)=>[i*398/Math.max(1,losses.length-1),155-v/peak*150])}/></>}
       {['preparing','running'].includes(run.status)&&<button onClick={()=>api('jobs/'+run.id+'/cancel',{}).catch(e=>warn(e.message))}>Cancel run</button>}
       {!!run.checkpoints.length&&<Resume key={run.id} id={run.id} steps={run.checkpoints} started={child=>{show(undefined);select(child)}}/>}
       {run.report&&<><h3>Validation loss</h3>{run.report.before.loss.toFixed(4)} → {run.report.after.loss.toFixed(4)}<pre>{run.path}</pre></>}

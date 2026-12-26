@@ -82,6 +82,7 @@ def test_run_writes_card_and_progress(tmp_path):
     assert client.post('/api/history',json=dict(report=saved,events=events)).status_code==200
     result=client.get('/api/history/'+job).json()
     assert result['summary']['test']==saved['comparison']['test'] and result['summary']['progress']==saved['progress']
+    assert result['summary']['verdict']==evaluation.verdict(saved['comparison']['test'])
     assert client.get(f'/api/history/{job}/card').json()['text']==text
     bad=dict(saved,job='d'*32,comparison=dict(test=dict(before='x')))
     assert client.post('/api/history',json=dict(report=bad,events=[])).status_code==422

@@ -1,10 +1,11 @@
-"""Import Llama-style, Qwen, Mistral and Gemma 3 models from a folder on this computer.
+"""Import Llama-style, Qwen, Mistral, Gemma 3 and hybrid Nemotron models from a folder on this computer.
 
 The studio reads configuration, tensor headers and the chat template without a training backend. Only
 import_folder() needs torch and transformers. Nothing here runs code from the model folder.
 """
 import json
 import os
+import re
 import shutil
 import stat
 import struct
@@ -13,16 +14,25 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import store
-from .core import chat, digest, imported
+from .core import chat, digest, hosted, outside
 
 # model_type in config.json -> family in the model ID
-FAMILIES = {'llama':'llama','qwen2':'qwen2','qwen3':'qwen3','mistral':'mistral','gemma3_text':'gemma3'}
+FAMILIES = {'llama':'llama','qwen2':'qwen2','qwen3':'qwen3','mistral':'mistral','gemma3_text':'gemma3','nemotron_h':'nemotronh'}
 # Gemma's tokenizer has this token although its text models have no input for it.
 IMAGE = '<image_soft_token>'
-REQUIRED = ('config.json','model.safetensors','tokenizer.json')
+SWITCH = '/no_think'
+EMPTY = '<think></think>'
+SINGLE = 'model.safetensors'
+INDEX = 'model.safetensors.index.json'  # Says which of several weight files holds each tensor.
+SHARD = re.compile(r'model-[0-9]{5}-of-[0-9]{5}\.safetensors')
+HEADERS = 'weights.json'  # Tensor tables of weights that are not on this computer (published.py).
+REQUIRED = ('config.json','tokenizer.json')
 OPTIONAL = ('generation_config.json','tokenizer_config.json','special_tokens_map.json','chat_template.jinja','LICENSE')
-WEIGHTS = 5_000_000_000
+WEIGHTS = 20_000_000_000
 TEXT_FILE = 40_000_000
+HEADER = 50_000_000
+# Above this many parameters, a GPU has no room for a second copy or for FP32 embeddings next to 4-bit layers.
+LARGE = 2_500_000_000
 # Llama 3 templates insert today's date unless one is given, which would make runs differ from day to day.
 DATE = '26 Jul 2024'
 # id -> dict(name, bos). Outside the model folders, because their hashes identify the contents only.
@@ -30,7 +40,14 @@ INFO = 'model-info.json'
 
 
 def folder(model):
+    if hosted(model):
+        return store.ROOT/'hub'/model.split('@')[1].split('#')[0]
     return store.ROOT/'models'/model
+
+
+def known():
+    """Models the user brought that are still on this computer, by ID."""
+    return {k:v for k,v in info().items() if outside(k) and folder(k).is_dir()}
 
 
 def info():
@@ -68,27 +85,88 @@ def header(path):
     """Tensor names, types and shapes of a safetensors file, without reading the weights."""
     with path.open('rb') as stream:
         size = struct.unpack('<Q',stream.read(8).ljust(8,b'\0'))[0]
-        if not 2<=size<=50_000_000:
-            raise ValueError('model.safetensors is damaged')
-        try:
-            data = json.loads(stream.read(size))
-            return {k:(v['dtype'],tuple(v['shape'])) for k,v in data.items() if k!='__metadata__'}
-        except (ValueError,KeyError,TypeError,AttributeError) as exc:
-            raise ValueError('model.safetensors is damaged') from exc
+        if not 2<=size<=HEADER:
+            raise ValueError(f'{path.name} is damaged')
+        return table(stream.read(size),path.name)
+
+
+def table(raw, name):
+    try:
+        return {k:(v['dtype'],tuple(v['shape'])) for k,v in json.loads(raw).items() if k!='__metadata__'}
+    except (ValueError,KeyError,TypeError,AttributeError) as exc:
+        raise ValueError(f'{name} is damaged') from exc
+
+
+def shards(path):
+    """Names of the weight files an index lists."""
+    try:
+        names = sorted(set(json.loads((path/INDEX).read_text())['weight_map'].values()))
+    except (ValueError,KeyError,TypeError,AttributeError) as exc:
+        raise ValueError(f'{INDEX} is damaged') from exc
+    if not 1<=len(names)<=100 or not all(isinstance(n,str) and SHARD.fullmatch(n) for n in names):
+        raise ValueError(f'Unexpected file names in {INDEX}')
+    return names
+
+
+def weight_files(path):
+    """One file, or several with their index. Transformers prefers the single file too."""
+    return [SINGLE] if (path/SINGLE).is_file() or not (path/INDEX).is_file() else shards(path)
+
+
+def tensors(path):
+    """header() of all weight files together."""
+    if (path/HEADERS).is_file():
+        tables = {f:{k:(d,tuple(s)) for k,(d,s) in t.items()} for f,t in json.loads((path/HEADERS).read_text()).items()}
+    else:
+        tables = {f:header(path/f) for f in weight_files(path)}
+    if (path/INDEX).is_file() and SINGLE not in tables:
+        listed = json.loads((path/INDEX).read_text())['weight_map']
+        if listed!={k:f for f,t in tables.items() for k in t} or len(listed)!=sum(map(len,tables.values())):
+            raise ValueError(f'{INDEX} does not match the weight files')
+    return {k:v for t in tables.values() for k,v in t.items()}
 
 
 def configuration(path):
     """Checked config.json. Limits keep a wrong or hostile file from allocating huge tensors."""
     c = json.loads((path/'config.json').read_text())
     if c.get('model_type') not in FAMILIES:
-        raise ValueError(f'Unsupported model type: {str(c.get("model_type"))[:40]}. Use a GPT-2, Llama-style, Qwen2, Qwen3 or Mistral model, or a text-only Gemma 3 model (270M or 1B)')
-    if c.get('auto_map') or c.get('quantization_config'):
+        raise ValueError(f'Unsupported model type: {str(c.get("model_type"))[:40]}. Use a GPT-2, Llama-style, Qwen2, Qwen3, Mistral or hybrid Nemotron model, or a text-only Gemma 3 model (270M or 1B)')
+    hybrid = c['model_type']=='nemotron_h'
+    # Nemotron repositories contain custom code, which nemotron.py replaces. It is never used.
+    if (c.get('auto_map') and not hybrid) or c.get('quantization_config'):
         raise ValueError('Models with custom code or quantized weights are not supported')
     for key,limit in (('num_hidden_layers',80),('hidden_size',8192),('intermediate_size',65536),
                       ('num_attention_heads',128),('vocab_size',400_000),('max_position_embeddings',20_000_000)):
         if type(c.get(key)) is not int or not 1<=c[key]<=limit:
             raise ValueError(f'Unsupported {key} in config.json')
+    if hybrid:
+        check_hybrid(c)
     return c
+
+
+def check_hybrid(c):
+    """Only the variant nemotron.py computes. Anything else would load and give wrong answers."""
+    pattern = c.get('hybrid_override_pattern')
+    if isinstance(pattern,str) and 'E' in pattern:
+        raise ValueError('Mixture-of-experts Nemotron models (30B and larger) are not supported. Use Nemotron 3 Nano 4B or Nemotron Nano 9B v2')
+    if not isinstance(pattern,str) or not re.fullmatch(r'[M*-]{1,80}',pattern) or len(pattern)!=c['num_hidden_layers'] or not {'M','*'}<=set(pattern):
+        raise ValueError('Unsupported hybrid_override_pattern in config.json')
+    for key,limit in (('head_dim',1024),('num_key_value_heads',128),('ssm_state_size',1024),('mamba_num_heads',1024),('mamba_head_dim',1024),
+                      ('n_groups',64),('conv_kernel',16)):
+        if type(c.get(key)) is not int or not 1<=c[key]<=limit:
+            raise ValueError(f'Unsupported {key} in config.json')
+    expected = dict(mlp_hidden_act='relu2',mamba_hidden_act='silu',attention_bias=False,mlp_bias=False,use_bias=False,use_conv_bias=True,
+                    mamba_proj_bias=False,tie_word_embeddings=False,sliding_window=None,residual_in_fp32=False)
+    wrong = [k for k,v in expected.items() if c.get(k,v)!=v]
+    if wrong or c['mamba_num_heads']%c['n_groups'] or c['num_attention_heads']%c['num_key_value_heads'] or c['conv_kernel']<2:
+        raise ValueError(f'Unsupported {wrong[0] if wrong else "layer sizes"} in config.json')
+
+
+def auto():
+    """AutoModelForCausalLM, which also knows the models transformers does not have."""
+    from transformers import AutoModelForCausalLM
+    from . import nemotron  # noqa: F401 (registers its model)
+    return AutoModelForCausalLM
 
 
 @lru_cache(maxsize=8)
@@ -98,23 +176,42 @@ def shape(path):
     c = configuration(path)
     heads = c['num_attention_heads']
     head = c.get('head_dim') or c['hidden_size']//heads
-    tensors = header(path/'model.safetensors')
+    found = tensors(path)
     if c.get('tie_word_embeddings'):  # Some files store the shared output layer a second time.
-        tensors.pop('lm_head.weight',None)
+        found.pop('lm_head.weight',None)
     def count(s):
         n = 1
         for d in s:
             n *= d
         return n
-    return dict(params=sum(count(s) for _,s in tensors.values()),layers=c['num_hidden_layers'],width=c['hidden_size'],
+    if c['model_type']=='nemotron_h':
+        # Per rank and layer type, summed over the model: its layers differ. Activations are those of one Mamba-2
+        # layer (measured in the 4B model: 820 KB per token), the largest kind, because training a large model recomputes the others.
+        mamba,attention,mlp = (c['hybrid_override_pattern'].count(k) for k in 'M*-')
+        width,q,kv = c['hidden_size'],heads*head,c['num_key_value_heads']*head
+        inner,mixed = c['mamba_num_heads']*c['mamba_head_dim'],2*c['n_groups']*c['ssm_state_size']
+        projected = 2*inner+mixed+c['mamba_num_heads']
+        return dict(params=sum(count(s) for _,s in found.values()),layers=c['num_hidden_layers'],width=width,vocab=c['vocab_size'],embeddings=2,
+                    lora=dict(q_proj=attention*(width+q),k_proj=attention*(width+kv),v_proj=attention*(width+kv),o_proj=attention*(width+q),
+                              in_proj=mamba*(width+projected),out_proj=mamba*(width+inner),
+                              up_proj=mlp*(width+c['intermediate_size']),down_proj=mlp*(width+c['intermediate_size'])),
+                    activations=8*(projected+8*inner+4*mixed+3*64*c['mamba_num_heads']),kinds=dict(mamba=mamba,attention=attention,mlp=mlp))
+    return dict(params=sum(count(s) for _,s in found.values()),layers=c['num_hidden_layers'],width=c['hidden_size'],
                 vocab=c['vocab_size'],mlp=c['intermediate_size'],q=heads*head,kv=(c.get('num_key_value_heads') or heads)*head,
-                embeddings=2 if 'lm_head.weight' in tensors else 1)
+                embeddings=2 if 'lm_head.weight' in found else 1)
 
 
 def describe(model):
-    """shape() of an imported model, or None if it is not on this computer."""
-    path = folder(model)
-    return shape(str(path)) if imported(model) and path.is_dir() else None
+    """shape() of a model the user brought, or None if it is not on this computer."""
+    return shape(str(folder(model))) if outside(model) and folder(model).is_dir() else None
+
+
+def brought(path):
+    return json.loads((path/'config.json').read_text()).get('model_type') in FAMILIES
+
+
+def large(path):
+    return shape(str(path))['params']>LARGE
 
 
 def template(path):
@@ -140,14 +237,14 @@ def _compiled(path):
     env.filters['tojson'] = lambda x,indent=None:json.dumps(x,ensure_ascii=False,indent=indent)
     env.globals['raise_exception'] = stop
     # As in models.render(), which passes this only to families that can think.
-    fixed = dict(enable_thinking=False) if configuration(Path(path))['model_type']=='qwen3' else {}
+    fixed = dict(enable_thinking=False) if configuration(Path(path))['model_type'] in ('qwen3','nemotron_h') else {}
     return env.from_string(template(Path(path))),dict(special_tokens(Path(path)),**fixed)
 
 
 def chat_text(path, text, history=()):
     """models.render() for an imported chat model without its tokenizer, for counting tokens in the studio."""
     compiled,tokens = _compiled(str(path))
-    return compiled.render(messages=conversation(family(path),text,history),add_generation_prompt=True,date_string=DATE,tools=None,documents=None,**tokens)
+    return compiled.render(messages=conversation(family(path),text,history,template(Path(path))),add_generation_prompt=True,date_string=DATE,tools=None,documents=None,**tokens)
 
 
 def family(path):
@@ -155,7 +252,7 @@ def family(path):
     return FAMILIES[json.loads((Path(path)/'config.json').read_text())['model_type']]
 
 
-def conversation(kind, text, history=()):
+def conversation(kind, text, history=(), template=None):
     """Messages for a chat template, whose last one is the question."""
     messages = [dict(role=t.role,content=t.content) for t in history]+[dict(role='user',content=text)]
     if kind=='mistral' and messages[0]['role']=='system':
@@ -163,7 +260,17 @@ def conversation(kind, text, history=()):
         # change the text before every earlier reply. Its place in a single question is the same as here.
         first = messages.pop(0)
         messages[0]['content'] = first['content']+'\n\n'+messages[0]['content']
+    if kind=='nemotronh' and SWITCH in (template or ''):
+        # Nemotron Nano 9B v2 turns thinking off with a word in the system message, which its template removes.
+        if messages[0]['role']!='system':
+            messages.insert(0,dict(role='system',content=''))
+        messages[0]['content'] = (messages[0]['content']+' '+SWITCH).strip()
     return messages
+
+
+def earlier(template, shown):
+    """The text before a reply that is not the last one. Nemotron Nano 9B v2 leaves its empty thinking block out there."""
+    return shown.removesuffix(EMPTY) if SWITCH in (template or '') else shown
 
 
 def tokenizer(path):
@@ -204,7 +311,7 @@ def continues(line, last, added):
 def reply(tok, model, prompt, text):
     """Token IDs of a reply as they follow these prompt tokens in the chat format."""
     encode = lambda x:tok.encode(x,add_special_tokens=False)
-    if imported(model) and chat(model) and prompt:
+    if outside(model) and chat(model) and prompt:
         line = encode('\n')
         if continues(line,prompt[-1],set(tok.get_added_vocab().values())):
             return encode('\n'+text)[len(line):]
@@ -250,14 +357,16 @@ def check_weights(path):
     """Compare tensor names and shapes with the architecture, without loading the weights."""
     import torch
     from transformers import AutoConfig, Gemma3ForCausalLM, LlamaForCausalLM, MistralForCausalLM, Qwen2ForCausalLM, Qwen3ForCausalLM
+    auto()
+    from .nemotron import NemotronHForCausalLM
     config = AutoConfig.from_pretrained(path,local_files_only=True,trust_remote_code=False)
     # Chosen before entering the meta device: importing model code inside it fails on some installations.
     architecture = dict(llama=LlamaForCausalLM,qwen2=Qwen2ForCausalLM,qwen3=Qwen3ForCausalLM,mistral=MistralForCausalLM,
-                        gemma3_text=Gemma3ForCausalLM)[config.model_type]
+                        gemma3_text=Gemma3ForCausalLM,nemotron_h=NemotronHForCausalLM)[config.model_type]
     with torch.device('meta'):
         model = architecture(config)
     wanted = {k:tuple(v.shape) for k,v in model.state_dict().items()}
-    found = {k:v for k,v in header(path/'model.safetensors').items() if not k.endswith('rotary_emb.inv_freq')}
+    found = {k:v for k,v in tensors(path).items() if not k.endswith('rotary_emb.inv_freq')}
     if config.tie_word_embeddings and 'lm_head.weight' not in found:
         wanted.pop('lm_head.weight',None)
     if {k:s for k,(_,s) in found.items()}!=wanted:
@@ -266,21 +375,37 @@ def check_weights(path):
         raise ValueError('Only 16-bit and 32-bit floating-point weights are supported')
 
 
+def examine(path):
+    """Checks that need no weights. Returns the tokenizer and whether conversations work."""
+    config = configuration(path)
+    if (path/'tokenizer_config.json').is_file() and json.loads((path/'tokenizer_config.json').read_text()).get('auto_map'):
+        raise ValueError('Models with custom code are not supported')
+    use_tokenizer_json(path)
+    tok = tokenizer(path)
+    if not tok.is_fast or tok.eos_token_id is None:
+        raise ValueError('The tokenizer needs tokenizer.json and an end token')
+    if not fits(tok,config['vocab_size']):
+        raise ValueError('The tokenizer has more tokens than the model')
+    return tok,supports_chat(path,tok)
+
+
 def import_folder(source):
     """Copy, check and register. The ID holds the family, whether chat works, and a hash of every file."""
     from .models import fingerprint
     source = Path(source)
     files = {}
-    for name in REQUIRED+OPTIONAL:
+    several = regular(source,SINGLE) is None and regular(source,INDEX) is not None
+    weights = shards(source) if several else [SINGLE]
+    for name in REQUIRED+OPTIONAL+((INDEX,) if several else ())+tuple(weights):
         path = regular(source,name)
-        if path is None and name=='model.safetensors' and (source/'model.safetensors.index.json').exists():
-            raise ValueError('Weights split into several files are not supported')
-        if path is None and name in REQUIRED:
+        if path is None and name not in OPTIONAL:
             raise ValueError(f'Missing file: {name}')
         if path is not None:
-            if path.stat().st_size>(WEIGHTS if name=='model.safetensors' else TEXT_FILE):
+            if path.stat().st_size>(WEIGHTS if name in weights else TEXT_FILE):
                 raise ValueError(f'{name} is too large')
             files[name] = path
+    if sum(files[n].stat().st_size for n in weights)>WEIGHTS:
+        raise ValueError(f'The weights are too large. The limit is {WEIGHTS/1e9:.0f} GB')
     models = store.ROOT/'models'
     models.mkdir(parents=True,exist_ok=True)
     size = sum(p.stat().st_size for p in files.values())
@@ -291,20 +416,12 @@ def import_folder(source):
         path.mkdir()
         # Small files first, so an unsuitable folder is refused before its weights are copied.
         for name,file in sorted(files.items(),key=lambda x:x[1].stat().st_size):
-            if name!='model.safetensors':
+            if name not in weights:
                 shutil.copyfile(file,path/name)
                 (path/name).chmod(stat.S_IRUSR|stat.S_IWUSR)
-        config = configuration(path)
-        if (path/'tokenizer_config.json').is_file() and json.loads((path/'tokenizer_config.json').read_text()).get('auto_map'):
-            raise ValueError('Models with custom code are not supported')
-        use_tokenizer_json(path)
-        tok = tokenizer(path)
-        if not tok.is_fast or tok.eos_token_id is None:
-            raise ValueError('The tokenizer needs tokenizer.json and an end token')
-        if not fits(tok,config['vocab_size']):
-            raise ValueError('The tokenizer has more tokens than the model')
-        talks = supports_chat(path,tok)
-        shutil.copyfile(files['model.safetensors'],path/'model.safetensors')
+        tok,talks = examine(path)
+        for name in weights:
+            shutil.copyfile(files[name],path/name)
         check_weights(path)
         key = family(path)+('-chat-' if talks else '-')+digest(json.dumps(fingerprint(path)).encode())
         if not (models/key).exists():

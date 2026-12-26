@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import platform
@@ -7,16 +8,16 @@ import time
 from importlib.metadata import version
 
 from .answers import Writer
-from .core import QWENS, Spec, digest, imported
+from .core import QWENS, Spec, digest, family, hosted, outside
 from .memory import estimate, tight
-from .models import compute, smollm, qwen, local_decoder, place, saved, render, demo, fingerprint, load
+from .models import compute, is_large, smollm, qwen, local_decoder, place, saved, render, demo, fingerprint, load
 from .store import ROOT, connect, event, finish, worker_lock
 
 
 def encode(tok, row, limit, model='demo', objective='sft'):
     prompt = tok.encode(render(tok,model,objective,row.prompt,row.history), add_special_tokens=False)
     answer = local.reply(tok,model,prompt,row.completion) + [tok.eos_token_id]
-    if imported(model) and local.IMAGE in row.completion:
+    if outside(model) and local.IMAGE in row.completion:
         raise ValueError(f'Remove {local.IMAGE} from the answers. This model reads text only')
     if not prompt or len(prompt + answer) > limit:
         raise ValueError(f'Empty prompt tokens or example exceeds {limit} tokens')
@@ -26,6 +27,8 @@ def encode(tok, row, limit, model='demo', objective='sft'):
         if turn.role=='assistant':
             start = len(tok.encode(render(tok,model,objective,row.history[i-1].content,row.history[:i-1],final=False),add_special_tokens=False))
             reply = local.reply(tok,model,prompt[:start],turn.content) + [tok.eos_token_id]
+            if prompt[start+len(reply)-1:start+len(reply)] != reply[-1:]:  # Some formats put a line break before the end token.
+                reply = local.reply(tok,model,prompt[:start],turn.content+'\n') + [tok.eos_token_id]
             if prompt[start:start+len(reply)] != reply:
                 raise ValueError('An earlier reply could not be located in the chat format')
             labels[start:start+len(reply)] = reply
@@ -77,6 +80,9 @@ def train(db, job):
     quant = spec.method=='qlora'
     resumed=0
     parent=None
+    if hosted(spec.model):
+        from . import published
+        published.ready(spec.model)
     if (folder/'resume.json').is_file():
         import shutil
         from pathlib import Path
@@ -96,7 +102,7 @@ def train(db, job):
         base,tok = smollm(folder,quant)
     elif spec.model in QWENS:
         base,tok = qwen(folder,quant,name=spec.model)
-    elif imported(spec.model):
+    elif outside(spec.model):
         base,tok = local_decoder(folder,spec.model,quant)
     elif spec.model.startswith('hf:'):
         from .models import hub_model
@@ -131,6 +137,10 @@ def train(db, job):
     model = get_peft_model(base,LoraConfig(task_type='CAUSAL_LM',r=spec.rank,
         lora_alpha=lora['alpha'],lora_dropout=lora['dropout'],target_modules=lora['targets'],
         fan_in_fan_out=gpt2))
+    # The Mamba-2 layers of hybrid models store several times more per token than other layers.
+    recompute = family(spec.model)=='nemotronh' and is_large(folder) and not spec.reward
+    if recompute:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs=dict(use_reentrant=False))
     if not quant:
         model.to(device)
     params = dict(model.named_parameters())
@@ -177,7 +187,6 @@ def train(db, job):
     test_before = evaluate(model,"test")
     event(db,job,baseline=before['loss'])
     progress=[]
-    recompute=False
     scored=evaluation.progress_rows(checked['budget'])
     small=len(data['validation'])<=scored
     def track(step,score=None):
@@ -258,14 +267,24 @@ def train(db, job):
                 for k,a,b in (('validation',before,after),('test',test_before,test_after))}
     export = folder/'adapter'
     model.save_pretrained(export)
-    if imported(spec.model):
+    if outside(spec.model):
         # PEFT records where the base was loaded from: a private path on this machine.
         config = json.loads((export/'adapter_config.json').read_text())
-        config['base_model_name_or_path'] = json.loads((folder/'source.json').read_text())['name']
+        source = json.loads((folder/'source.json').read_text())
+        config.update(base_model_name_or_path=source['name'],**({'revision':source['revision']} if 'revision' in source else {}))
         (export/'adapter_config.json').write_text(json.dumps(config,indent=2,sort_keys=True))
     tok.save_pretrained(export)
     train_peak = torch.cuda.max_memory_allocated() if device=='cuda' else None
     clock.switch('checking')
+    large = is_large(folder)
+    if large:
+        # No room for two copies: keep the trained model's scores after each prompt, then make way for the saved one.
+        with torch.no_grad():
+            kept = [model(tensor(ids[:n])).logits[:,-1].cpu() for ids,_,n in data['validation']]
+        del base,model,params,trained,optimizer
+        gc.collect()
+        if device=='cuda':
+            torch.cuda.empty_cache()
     fresh, tokenizer = saved(folder,spec.model,quant)
     if fast:
         speed.halve(fresh)
@@ -274,15 +293,19 @@ def train(db, job):
         restored.to(device)
     restored.eval()
     with torch.no_grad():
-        for ids,_,n in data['validation']:
+        for i,(ids,_,n) in enumerate(data['validation']):
             inputs = tensor(ids[:n])
+            if large:
+                torch.testing.assert_close(kept[i],restored(inputs).logits[:,-1].cpu(),atol=1e-4,rtol=1e-4)
+                continue
             torch.testing.assert_close(model(inputs).logits,restored(inputs).logits,atol=1e-4,rtol=1e-4)
     size = writer.size
     expected_answers = after['predictions']
     reloaded = written(restored,data['validation'])[0]
-    if writer.size != size:  # Two models in memory left room only for smaller batches: compare like with like.
+    if writer.size != size and not large:  # Two models in memory left room only for smaller batches: compare like with like.
         expected_answers = written(model,data['validation'])[0]
-    if reloaded != expected_answers:
+    comparable = not large or writer.size == size
+    if comparable and reloaded != expected_answers:
         raise RuntimeError('Export reload mismatch')
     sample_memory()
     report = dict(data=checked,comparison=comparison,progress=progress,counts={k:len(v) for k,v in splits.items()},

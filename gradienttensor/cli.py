@@ -1,6 +1,6 @@
 import csv
 from .devices import Device
-from . import local, card, merge, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
+from . import local, published, card, merge, checks, evaluation, play_service, checkpoints, datasets, hub, history, execution
 from .memory import estimate
 from .rewards import Preview, score
 from .core import counting
@@ -22,12 +22,17 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .core import BUILTIN, IMPORTED, Spec, Strict, fixture, sentiment, unique_rows, chat, quiz, stories, REASONING
+from .core import BUILTIN, IMPORTED, Spec, Strict, fixture, sentiment, unique_rows, chat, hosted, quiz, stories, REASONING
 from .store import ROOT, connect, finish, recover_abandoned
 
 
 class ModelFolder(Strict):
     path: str = Field(min_length=1,max_length=1000)
+
+
+class Repository(Strict):
+    repo: str = Field(pattern='^'+hub.REPO+'$')
+    revision: str | None = Field(default=None,pattern='^[0-9a-f]{40}$')
 
 
 def submit(spec):
@@ -133,7 +138,7 @@ def application(token):
 
     @app.get('/api/setup')
     def setup():
-        return dict(counting=counting(),quiz=quiz(),stories=stories(),reasoning=REASONING,spec=sentiment(),demo=fixture(),models=list(BUILTIN)+sorted(p.name for p in (ROOT/'models').glob('*') if re.fullmatch('[a-f0-9]{64}|'+IMPORTED,p.name)),
+        return dict(counting=counting(),quiz=quiz(),stories=stories(),reasoning=REASONING,spec=sentiment(),demo=fixture(),models=list(BUILTIN)+sorted(p.name for p in (ROOT/'models').glob('*') if re.fullmatch('[a-f0-9]{64}|'+IMPORTED,p.name))+sorted(k for k in local.known() if hosted(k)),
                     names={k:v['name'] for k,v in local.info().items()})
 
     @app.post('/api/models')
@@ -156,6 +161,10 @@ def application(token):
                                 'The model could not be imported. Check that PyTorch and transformers are installed.')
         return dict(id=answer['id'])
 
+    @app.post('/api/hub')
+    def add_model(source: Repository):
+        return checked(published.request,source.repo,source.revision)
+
     @app.post('/api/history')
     def remember(result: history.Result):
         try:
@@ -172,7 +181,8 @@ def application(token):
         result=history.read(key)
         if result is None:
             raise HTTPException(404,'Report not found')
-        return dict(result,summary=evaluation.summarize(result['report']))
+        summary=evaluation.summarize(result['report'])
+        return dict(result,summary=dict(summary,verdict=evaluation.verdict(summary['test'])))
 
     @app.get('/api/history/{key}/card')
     def model_card(key: str):

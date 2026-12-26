@@ -46,7 +46,7 @@ function Histogram({t}:{t:Extract<Tokens,{status:'ready'}>}){
       const h=n?Math.max(2,n/top*96):0,from=i*t.width+1,to=Math.min(t.longest,(i+1)*t.width)
       return <g key={i}><title>{`${from}–${to} tokens: ${some(n,'example')}`}</title>
         <rect x={i*slot} y="0" width={slot} height="100" fill="transparent"/>
-        <rect x={i*slot+1} y={100-h} width={slot-2} height={h} rx={Math.min(4,h/2)} fill={from>t.limit?'#a02c35':'#344fcd'}/></g>
+        <rect x={i*slot+1} y={100-h} width={slot-2} height={h} rx={Math.min(4,h/2)} fill={from>t.limit?'var(--danger)':'var(--accent)'}/></g>
     })}</svg>
     <p className="axis"><span>1 token</span><span>{t.longest} tokens</span></p></>
 }

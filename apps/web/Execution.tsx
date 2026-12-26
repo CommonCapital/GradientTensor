@@ -1,3 +1,5 @@
+import {CloudProgress,rememberLaunch,observeCloud} from './RunProgress'
+import {CliCommand} from './CliCommand'
 import {Resume} from './Resume'
 import {useState,useEffect} from 'react'
 import {api,type Spec} from './client'
@@ -37,8 +39,9 @@ export function Execution({job,valid,portable,busy,started}:{job:Spec,valid:bool
     if(!(document.getElementById('config') as HTMLFormElement).reportValidity())return
     lock(true);warn('')
     try{
-      if(local)await api('jobs?device='+compute+'&offline='+offline,job)
-      else await api('cloud',{owner,consent,accelerator:cpu?'cpu':'gpu',spec:job})
+      const id=local?await api<string>('jobs?device='+compute+'&offline='+offline,job)
+        :await api<string>('cloud',{owner,consent,accelerator:cpu?'cpu':'gpu',spec:job})
+      rememberLaunch(id,job.steps)
       allow(false);started()
     }catch(e){warn(String(e))}finally{lock(false)}
   }
@@ -68,12 +71,13 @@ export function Execution({job,valid,portable,busy,started}:{job:Spec,valid:bool
     </>:<>
       {!portable?<p>Use This computer for registered local weights, or attach them manually in the standalone notebook.</p>:<>
       <p>Kaggle runs privately using your account quota. The notebook contains the training code, settings and all {job.rows.length} examples.</p>
-      {support?.kaggle?<><label>Kaggle username<input value={owner} onChange={e=>account(e.target.value.trim())} placeholder="Your signed-in account"/></label>
+      {<><label>Kaggle username<input value={owner} onChange={e=>account(e.target.value.trim())} placeholder="Your signed-in account"/></label>
       <label className="check"><input type="checkbox" checked={consent} onChange={e=>allow(e.target.checked)}/>Upload this notebook and dataset to Kaggle</label>
-      <button disabled={blocked||!consent||!owner} onClick={start}>{running?'Submitting…':'Start on Kaggle'}</button></>:<p>Install the Kaggle CLI and sign in for direct submission, or transfer the notebook manually.</p>}
+      <button disabled={blocked||!support?.kaggle||!consent||!owner} onClick={start}>{running?'Submitting…':'Start on Kaggle'}</button>{!support?.kaggle&&<p>Install the Kaggle CLI and sign in for direct submission, or transfer the notebook manually.</p>}</>}
       </>}
       <button type="submit" className="secondary" form="config" disabled={!valid||!portable||busy||running}>Download Kaggle notebook ↓</button>
     </>}
+    <CliCommand job={job} local={local} compute={compute} offline={offline} cpu={cloudCpu} owner={owner} consent={consent} valid={valid&&(local||portable)&&!(cpu&&cuda)&&!incompatible}/>
     {error&&<p role="alert">{error}</p>}
   </>
 }
@@ -90,6 +94,7 @@ export function CloudRuns({finished}:{finished:()=>void}){
       try{
         const jobs=await api<Remote[]>('cloud')
         if(!live)return
+        jobs.forEach(j=>observeCloud(j.id,j.status))
         list(jobs)
         const pending=jobs.filter(j=>['submitted','queued','running'].includes(j.status))
         if(pending.length){
@@ -97,6 +102,7 @@ export function CloudRuns({finished}:{finished:()=>void}){
           if(!live)return
           const updated=await api<Remote[]>('cloud')
           if(!live)return
+          updated.forEach(j=>observeCloud(j.id,j.status))
           list(updated)
           if(updated.some(j=>j.report&&pending.some(p=>p.id===j.id)))finished()
           const failure=checks.find(x=>x.status==='rejected')
@@ -111,7 +117,7 @@ export function CloudRuns({finished}:{finished:()=>void}){
   return <section><h2>Kaggle runs</h2>
     <p>{rows.length?'Status refreshes while Results is open. Open Kaggle for logs, cancellation and weights.':'Direct submissions will appear here.'}</p>
     {error&&<p role="alert">{error}</p>}
-    {rows.map(j=><div key={j.id}><p><a target="_blank" rel="noreferrer" href={'https://www.kaggle.com/code/'+j.ref}>{j.ref}</a> · {j.status}{j.report?' · saved':''}</p>
+    {rows.map(j=><div key={j.id}><p><a target="_blank" rel="noreferrer" href={'https://www.kaggle.com/code/'+j.ref}>{j.ref}</a> · {j.status}{j.report?' · saved':''}</p><CloudProgress run={j}/>
       {!j.report&&j.status==='failed'&&!j.checkpoints.length&&<button className="secondary" disabled={searching===j.id} onClick={async()=>{
         search(j.id);warn('')
         try{await api('cloud/'+j.id+'/recover',{});refreshNow(n=>n+1)}catch(e){warn(String(e))}finally{search('')}

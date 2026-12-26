@@ -21,34 +21,55 @@ REINFORCE = ('distilgpt2',*QWENS,'demo')
 # Layers LoRA can adapt, in model order, and the ones it adapts unless the job says otherwise.
 GPT2_LAYERS = ('c_attn','attn.c_proj','mlp.c_fc','mlp.c_proj')
 LLAMA_LAYERS = ('q_proj','k_proj','v_proj','o_proj','gate_proj','up_proj','down_proj')
+# Hybrid Nemotron models have few attention layers, so the default includes their Mamba-2 layers (in_proj, out_proj).
+NEMOTRON_LAYERS = ('q_proj','k_proj','v_proj','o_proj','in_proj','out_proj','up_proj','down_proj')
 
 
 # Models imported from disk (local.py). The ID says what they can do, so a job can be checked without the files.
-IMPORTED = r'(?:llama|qwen2|qwen3|mistral|gemma3)(?:-chat)?-[a-f0-9]{64}'
+FAMILY = r'(?:llama|qwen2|qwen3|mistral|gemma3|nemotronh)(?:-chat)?'
+IMPORTED = FAMILY+'-[a-f0-9]{64}'
+# The same kinds of model at a fixed commit on Hugging Face (published.py). GPT-2 snapshots have no part after #.
+HOSTED = PIN+'#'+FAMILY
 
 
 def imported(model):
     return bool(re.fullmatch(IMPORTED,model))
 
 
+def hosted(model):
+    return bool(re.fullmatch(HOSTED,model))
+
+
+def outside(model):
+    """Models the user brought, from disk or from Hugging Face, other than GPT-2."""
+    return imported(model) or hosted(model)
+
+
+def family(model):
+    """llama, qwen2, qwen3, mistral, gemma3 or nemotronh for models the user brought."""
+    return model.split('#')[-1].split('-')[0]
+
+
 def decoder(model):
-    """Llama-style layers: SmolLM2, Qwen and imported models. Every other model is a GPT-2."""
-    return model in QUANTIZABLE or imported(model)
+    """Llama-style layers: SmolLM2, Qwen and models the user brought. Every other model is a GPT-2."""
+    return model in QUANTIZABLE or outside(model)
 
 
 def chat(model):
     """Models that receive prompts through a chat template and accept conversations."""
-    return model in QWENS or (imported(model) and '-chat-' in model)
+    return model in QWENS or (imported(model) and '-chat-' in model) or (hosted(model) and model.endswith('-chat'))
 
 
 def thinks(model):
     """Models that write their reasoning first unless told not to. GradientTensor always turns that off, because
     training answers contain no reasoning and long reasoning would not fit the token limits."""
-    return model.startswith('qwen3-') and chat(model)
+    return family(model) in ('qwen3','nemotronh') and chat(model)
 
 
 def layers(model):
     """(available, default) LoRA target modules."""
+    if family(model)=='nemotronh':
+        return NEMOTRON_LAYERS,('q_proj','v_proj','in_proj','out_proj')
     if decoder(model):
         return LLAMA_LAYERS,('q_proj','v_proj')
     return GPT2_LAYERS,('c_attn',)
@@ -149,20 +170,20 @@ class Spec(Strict):
             raise ValueError('QLoRA requires SmolLM2, Qwen or an imported model other than GPT-2, and supervised fine-tuning')
         if self.precision=='fast' and self.method=='qlora':
             raise ValueError('QLoRA already computes in 16 bits. Use precision fast with LoRA')
-        if self.precision=='fast' and self.model.startswith('gemma3'):
-            raise ValueError('Values in Gemma 3 can exceed the 16-bit range. Use precision standard')
+        if self.precision=='fast' and family(self.model) in ('gemma3','nemotronh'):
+            raise ValueError('Values in Gemma 3 and hybrid Nemotron models can exceed the 16-bit range. Use precision standard')
         if self.batching and (self.objective!='sft' or self.accumulation<2):
             raise ValueError('Batching computes the examples of one update together. It needs supervised fine-tuning and accumulation of 2 or more')
         if not chat(self.model) and any(r.history for r in self.rows):
             raise ValueError('Conversations need a chat model, such as Qwen2.5-0.5B Instruct.')
         if thinks(self.model) and any(tag in text for r in self.rows for text in [r.completion]+[t.content for t in r.history if t.role=='assistant']
                                       for tag in ('<think>','</think>')):
-            raise ValueError('Qwen3 is trained with thinking turned off. Remove <think> blocks from the answers')
+            raise ValueError('This model is trained with thinking turned off. Remove <think> blocks from the answers')
         if self.objective=='sft':
             if self.reward is not None:
                 raise ValueError('Rewards require GRPO')
         else:
-            if self.reward is None or not (self.model in REINFORCE or imported(self.model)):
+            if self.reward is None or not (self.model in REINFORCE or outside(self.model)):
                 raise ValueError('GRPO requires DistilGPT2, Qwen or an imported model other than GPT-2, and a reward configuration')
             for i,row in enumerate(self.rows,1):
                 try:
@@ -173,7 +194,7 @@ class Spec(Strict):
                 self.reward=self.reward.model_copy(update=dict(labels=label_set(r.completion for r in self.rows)))
         return self
 
-    model: str = Field(default='demo', pattern=r'^(demo|distilgpt2|smollm2|qwen2\.5-0\.5b|qwen3-0\.6b|[a-f0-9]{64}|'+IMPORTED+'|'+PIN+r')$')
+    model: str = Field(default='demo', pattern=r'^(demo|distilgpt2|smollm2|qwen2\.5-0\.5b|qwen3-0\.6b|[a-f0-9]{64}|'+IMPORTED+'|'+HOSTED+'|'+PIN+r')$')
     steps: int = Field(default=40, ge=1, le=1000)
     lr: float = Field(default=.003, gt=0, le=.05)
     rank: int = Field(default=4, ge=1, le=32)
@@ -182,7 +203,7 @@ class Spec(Strict):
     # Added after the first checkpoints were written: see compact().
     alpha: int | None = Field(default=None, ge=1, le=256)  # None means 2 * rank.
     dropout: float = Field(default=0., ge=0, le=.5)
-    targets: list[str] | None = Field(default=None, min_length=1, max_length=7)  # None means the model's default.
+    targets: list[str] | None = Field(default=None, min_length=1, max_length=8)  # None means the model's default.
     accumulation: int = Field(default=1, ge=1, le=16)
     precision: Literal['standard','fast'] = 'standard'  # fast: frozen base in FP16, NVIDIA GPUs only.
     batching: bool = False  # Compute the examples of one update together where they are short.

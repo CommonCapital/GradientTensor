@@ -1,5 +1,7 @@
+import {MeasuredPlot} from './MeasuredPlot'
 import {useEffect,useState} from 'react'
-import {api,isDecoder,modelRef} from './client'
+import {api,modelRef} from './client'
+import {usual} from './Lora'
 import {mib} from './Memory'
 import type {Result} from './Results'
 
@@ -39,11 +41,12 @@ export function History({result,select}:{result?:Result,select:(r:Result)=>void}
   const scoring=(r:Result['report'])=>r.data?.budget??(r.objective==='grpo'?undefined:12)
   // Reports from before these settings existed used twice the rank, no dropout and one example per update.
   const lora=(r:Result['report'])=>{const s=r.settings;return s?.rank?`${s.rank} / ${s.alpha??2*s.rank} / ${s.dropout??0}`:'—'}
-  const layers=(r:Result['report'])=>!r.settings?'—':(r.settings.targets??(isDecoder(r.model)?['q_proj','v_proj']:['c_attn'])).join(', ')
+  const layers=(r:Result['report'])=>!r.settings?'—':(r.settings.targets??usual(r.model)).join(', ')
   return <section><h2>Experiment history</h2>
     <p>{items.length} saved runs · saved in local SQLite, including generated text.</p>
     {error&&<p role="alert">{error}</p>}
     {!!items.length&&<label>Active report<select aria-label="Active report" value={first} onChange={e=>{pick(e.target.value);if(e.target.value===second)against('')}}>{options()}</select></label>}
+    <MeasuredPlot entries={items} active={key} openRun={id=>{pick(id);if(id===second)against('')}}/>
     {items.length>1&&<label>Compare with<select aria-label="Compare with" value={second===key?'':second} onChange={e=>against(e.target.value)}><option value="">Choose another run</option>{options(key)}</select></label>}
     {a&&b&&a.job!==b.job&&<>
       <h3>Run comparison</h3>

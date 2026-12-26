@@ -16,8 +16,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import card, checkpoints, checks, datasets, evaluation, execution, history, local, play_service, store
-from .core import BUILTIN, QWEN, REINFORCE, Spec, chat, counting, decoder, digest, imported, quiz, sentiment, stories
-from .memory import T4_BYTES, estimate, tight
+from .core import BUILTIN, QWEN, REINFORCE, Spec, chat, counting, decoder, digest, hosted, outside, quiz, sentiment, stories
+from .memory import T4_BYTES, estimate, refuse, tight
 from .rewards import Reward, parse, score
 
 DONE = ('completed','complete','failed','cancelled','error')
@@ -144,7 +144,12 @@ def examine(spec,found):
     planned=memory and memory['planned_bytes']
     if planned and spec.reward and tight(planned,T4_BYTES):
         planned=memory['reduced_bytes']  # The worker recomputes activations in this case.
-    if planned and planned>T4_BYTES:
+    if memory and memory['base_bytes']>T4_BYTES:
+        try:
+            refuse(spec)
+        except ValueError as exc:
+            warnings.append(f'{exc}.')
+    elif planned and planned>T4_BYTES:
         warnings.append('The cautious memory estimate exceeds a 15 GB T4. If the run stops for memory, lower reward.group or use a smaller model.'
                         if spec.reward else 'The cautious memory estimate exceeds a 15 GB T4. QLoRA or a smaller model needs less.')
     return dict(ready=not problems,problems=problems,warnings=warnings,
@@ -153,7 +158,7 @@ def examine(spec,found):
                   skipped=found['skipped'],skip_reasons=found['problems'],similar=seen['similar']),
         tokens={k:tokens[k] for k in ('status','median','longest','limit','budget') if k in tokens},
         passes=round(spec.steps*spec.accumulation/counts['train'],2),
-        memory_mib={k.removesuffix('_bytes'):round(v/2**20) for k,v in memory.items()} if memory else None)
+        memory_mib={k.removesuffix('_bytes'):round(v/2**20) for k,v in memory.items() if k.endswith('_bytes')} if memory else None)
 
 
 # Runs -------------------------------------------------------------------------------------------
@@ -469,10 +474,10 @@ def init(args):
 def models(args):
     def about(key,name):
         return dict(id=key,name=name,chat=chat(key),
-            sft=['lora']+(['qlora'] if decoder(key) else []),grpo=key in REINFORCE or imported(key))
-    known=local.info()
-    found=[about(k,card.NAMES[k]) for k in BUILTIN]+[about(k,v['name']) for k,v in known.items() if (store.ROOT/'models'/k).is_dir()]
-    return dict(models=found,also='Public GPT-2 snapshots as hf:owner/name@commit, supervised LoRA only. Import Llama-style, Qwen, Mistral and Gemma 3 folders with: gradienttensor import-model FOLDER')
+            sft=['lora']+(['qlora'] if decoder(key) else []),grpo=key in REINFORCE or outside(key))
+    found=[about(k,card.NAMES[k]) for k in BUILTIN]+[about(k,v['name']) for k,v in local.known().items()]
+    return dict(models=found,also='Add a public Llama-style, Qwen, Mistral, Gemma 3 or Nemotron model of up to about 8 billion parameters with: gradienttensor add-model OWNER/NAME. '
+                'Import a folder with: gradienttensor import-model FOLDER. Public GPT-2 snapshots work as hf:owner/name@commit, supervised LoRA only')
 
 
 def import_model(args):
@@ -484,11 +489,22 @@ def import_model(args):
     return dict(id=key,name=local.info().get(key,{}).get('name','GPT-2 model'),chat=chat(key))
 
 
+def add_model(args):
+    from . import published
+    try:
+        found=published.request(args.name,args.revision)
+    except ValueError as exc:
+        raise Problem('not_added',str(exc)) from exc
+    return dict(id=found['id'],name=found['name'],chat=found['chat'],license=found['license'],
+        weights_gb=round(found['weight_bytes']/1e9,1),downloaded_mb=round(found['downloaded_bytes']/1e6,1),
+        note='Only the small files were downloaded. The weights are downloaded where the model is trained. Use the id as "model" in a job.')
+
+
 def check(args):
     spec,found=load(args.job,args.set)
     if args.fetch_tokenizer:
         path=checks.tokenizer_file(spec.model)
-        if checks.pinned(spec.model) and not (path and path.is_file()):
+        if (checks.pinned(spec.model) or hosted(spec.model)) and not (path and path.is_file()):
             checks.fetch(spec.model)
     return examine(spec,found)
 
@@ -515,6 +531,8 @@ def train(args):
         gpu=args.accelerator=='gpu'
         if spec.method=='qlora' and not gpu:
             raise Problem('needs_gpu','QLoRA requires a Kaggle GPU')
+        if gpu:
+            refuse(spec)
         notebook=execution.notebook(spec)
         approve(args,f'{len(spec.rows)} examples and the project code')
         key=execution.push(execution.CloudJob(spec=spec,owner=kaggle_owner(args.owner),accelerator=args.accelerator,consent=True),notebook)
@@ -657,7 +675,7 @@ def merge(args):
     try:
         found=write(run['report'],args.output,args.precision,args.download)
     except NeedsDownload as exc:
-        raise Problem('needs_download',str(exc),'Repeat with --download to fetch it from Hugging Face (up to 1.5 GB). No data is sent') from exc
+        raise Problem('needs_download',str(exc),'Repeat with --download to fetch it from Hugging Face (as large as the published weights). No data is sent') from exc
     return dict(run=run['id'],**found)
 
 
@@ -746,6 +764,9 @@ def parser():
     p.add_argument('folder')
     add('models',models,'List models and what each supports')
     add('import-model',import_model,'Import a model folder from this computer').add_argument('path')
+    p=add('add-model',add_model,'Add a public Hugging Face model without downloading its weights')
+    p.add_argument('name',metavar='OWNER/NAME')
+    p.add_argument('--revision',help='commit, by default the current one')
     p=add('check',check,'Validate a job, its data, token lengths and memory without training')
     job(p)
     p.add_argument('--fetch-tokenizer',action='store_true',help='download the tokenizer (2-11 MB) to count tokens')

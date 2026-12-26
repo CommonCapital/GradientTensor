@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from . import local
-from .core import QWEN, QWEN3, QWENS, chat, digest, imported, thinks
+from .core import QWEN, QWEN3, QWENS, chat, digest, family, hosted, outside, thinks
 from .store import ROOT
 
 
@@ -188,9 +188,21 @@ def qwen(folder, quantized, reload=False, name=QWEN):
 
 
 def local_decoder(folder, model, quantized, reload=False):
-    """A model imported from disk. Its name replaces the local path in exported adapters."""
-    source=dict(name=local.info().get(model,{}).get('name','Imported model'),family=model.split('-')[0],chat=chat(model))
+    """A model the user brought. Its name replaces the local path in exported adapters."""
+    known=local.info().get(model,{})
+    source=dict(name=known.get('name','Imported model'),family=family(model),chat=chat(model))
+    if hosted(model):
+        from . import published
+        repo,revision=published.parts(model)
+        source=dict(source,name=repo,repo=repo,revision=revision,license=known.get('license','unspecified'))
+        return decoder(folder,quantized,reload,lambda:published.assemble(model),local.REQUIRED+local.OPTIONAL,source)
     return decoder(folder,quantized,reload,lambda:local.verify(model),local.REQUIRED+local.OPTIONAL,source)
+
+
+def is_large(folder):
+    """Whether a run's model was too large for a second copy in memory. Recorded, because the original may be gone."""
+    file=folder/'source.json'
+    return file.is_file() and bool(json.loads(file.read_text()).get('large'))
 
 
 def place(source, target):
@@ -202,8 +214,9 @@ def place(source, target):
 
 
 def compute(name):
-    """Precision of 4-bit layers while they compute. Activations of Gemma 3 can exceed the FP16 range."""
-    return 'float32' if name.startswith('gemma3') else 'float16'
+    """Precision of 4-bit layers while they compute. Activations of Gemma 3, and the squares in
+    hybrid Nemotron models, can exceed the FP16 range."""
+    return 'float32' if family(name) in ('gemma3','nemotronh') else 'float16'
 
 
 def decoder(folder, quantized, reload, locate, files, source):
@@ -214,7 +227,8 @@ def decoder(folder, quantized, reload, locate, files, source):
     QLoRA runs store the quantized base instead, as for SmolLM2.
     """
     import torch
-    from transformers import AutoModelForCausalLM, BitsAndBytesConfig, GenerationConfig
+    from transformers import BitsAndBytesConfig, GenerationConfig
+    AutoModelForCausalLM=local.auto()
 
     base=folder/'base'
     path=base
@@ -225,19 +239,22 @@ def decoder(folder, quantized, reload, locate, files, source):
         options['device_map']={'':0}
     if not reload:
         path=Path(locate())
+        if local.large(path):
+            source=dict(source,large=True)
+        (folder/'source.json').write_text(json.dumps(source))
         if quantized:
             options['quantization_config']=BitsAndBytesConfig(
                 load_in_4bit=True,bnb_4bit_quant_type='nf4',
                 bnb_4bit_compute_dtype=getattr(torch,compute(local.family(path))),bnb_4bit_use_double_quant=True)
         else:
             base.mkdir()
-            for name in files:
+            for name in dict.fromkeys([*files,*local.weight_files(path),local.INDEX]):
                 if (path/name).is_file():
                     place((path/name).resolve(),base/name)
             path=base
-        (folder/'source.json').write_text(json.dumps(source))
+    large=is_large(folder)
     model=AutoModelForCausalLM.from_pretrained(path,local_files_only=True,**options,
-        use_safetensors=True,trust_remote_code=False,dtype=torch.float32)
+        use_safetensors=True,trust_remote_code=False,dtype=torch.float16 if quantized and large else torch.float32)
     tok=local.tokenizer(path)
     if not local.fits(tok,model.config.vocab_size) or tok.eos_token_id is None:
         raise ValueError('Incompatible tokenizer')
@@ -249,7 +266,11 @@ def decoder(folder, quantized, reload, locate, files, source):
         from peft import prepare_model_for_kbit_training
         if not getattr(model,'is_loaded_in_4bit',False):
             raise RuntimeError('Expected a 4-bit model')
-        model=prepare_model_for_kbit_training(model,use_gradient_checkpointing=False)
+        if large:
+            from .speed import slim
+            model=slim(model)
+        else:
+            model=prepare_model_for_kbit_training(model,use_gradient_checkpointing=False)
     return model,tok
 
 
@@ -259,7 +280,7 @@ def saved(folder, model, quantized=False):
         return qwen(folder,quantized,reload=True,name=model)
     if model=='smollm2':
         return smollm(folder,quantized,reload=True)
-    if imported(model):
+    if outside(model):
         return local_decoder(folder,model,quantized,reload=True)
     return load(folder/'base')
 
@@ -269,17 +290,18 @@ def render(tok, model, objective, text, history=(), final=True):
 
     final=False gives the text before a reply that is not the last one, which can differ (see NO_THINKING).
     """
-    if model.startswith('gemma3-') and any(local.IMAGE in t for t in [text]+[h.content for h in history]):
+    if family(model)=='gemma3' and any(local.IMAGE in t for t in [text]+[h.content for h in history]):
         raise ValueError(f'Remove {local.IMAGE} from the text. This model reads text only')
     if chat(model):
-        messages=local.conversation(model.split('-')[0],text,history)
-        options=dict(date_string=local.DATE) if imported(model) else {}
-        if thinks(model) and final:
+        messages=local.conversation(family(model),text,history,tok.chat_template)
+        options=dict(date_string=local.DATE) if outside(model) else {}
+        if thinks(model) and (final or family(model)=='nemotronh'):
             options['enable_thinking']=False
-        return tok.apply_chat_template(messages,tokenize=False,add_generation_prompt=True,**options)
+        shown=tok.apply_chat_template(messages,tokenize=False,add_generation_prompt=True,**options)
+        return shown if final else local.earlier(tok.chat_template,shown)
     if history:
         raise ValueError('Conversations need a chat model')
-    if imported(model):
+    if outside(model):
         text=local.leading_bos(tok)+text
     return text if objective=='grpo' else text+'\n'
 

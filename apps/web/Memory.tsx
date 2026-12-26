@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {api,type Spec} from './client'
 
-type Plan={base_bytes:number,adapter_bytes:number,workspace_bytes:number,planned_bytes:number,reduced_bytes?:number}
+type Plan={base_bytes:number,adapter_bytes:number,workspace_bytes:number,planned_bytes:number,copies?:number,reduced_bytes?:number}
 export const mib=(n:number)=>(n/1048576).toFixed(1)+' MiB'
 
 export function Memory({job}:{job:Spec}){
@@ -29,7 +29,7 @@ export function Memory({job}:{job:Spec}){
       <p>This run will use memory-saving mode, estimated at {mib(plan.reduced_bytes)}. Steps take a little longer and results are the same.</p>:
       plan.planned_bytes>budget*2**30&&<p role="alert">Estimate exceeds your budget. Try a smaller model or group.</p>}
     <details><summary>Estimate breakdown</summary>
-      <p>Base × 2 for reload verification · {mib(2*plan.base_bytes)}<br/>
+      <p>{plan.copies===1?'Base':'Base × 2 for reload verification'} · {mib((plan.copies??2)*plan.base_bytes)}<br/>
       Adapter, gradients and optimizer · {mib(plan.adapter_bytes)}<br/>
       Full context workspace · {mib(plan.workspace_bytes)}<br/>Extra allowance · 256 MiB</p>
       <p>Approximate only. CUDA context, other processes and allocator fragmentation can increase use.</p>

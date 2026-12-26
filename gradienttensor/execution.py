@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from . import devices, history, store
+from . import devices, history, memory, store
 from .core import BUILTIN, Spec, Strict, digest
 
 
@@ -94,6 +94,8 @@ def push(request,notebook,source=None):
         raise ValueError('QLoRA requires a Kaggle GPU')
     if request.spec.precision=='fast' and request.accelerator!='gpu':
         raise ValueError('Precision fast requires a Kaggle GPU')
+    if request.accelerator=='gpu':
+        memory.refuse(request.spec)
     key=uuid.uuid4().hex[:16]
     ref=upload(request.owner,key,request.accelerator=='gpu',notebook,source)
     with store.connect() as db:

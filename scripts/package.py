@@ -37,6 +37,7 @@ from gradienttensor.cli import submit
 # Optional: replace None with the path to your own job.json on Kaggle.
 job_file = None
 spec = Spec.model_validate_json(Path(job_file).read_text()) if job_file else sentiment()
+os.environ.setdefault('HF_HOME','/tmp/huggingface')  # Weights stay off the output disk.
 if not spec.model.startswith('hf:') and spec.model not in BUILTIN:
     from gradienttensor.models import register
     model_directory = None  # Set to your attached model directory.
@@ -70,7 +71,10 @@ if not failed:
         plt.ylabel('Training loss')
     plt.xlabel('Update index')
     plt.show()
-    shutil.make_archive('gradienttensor-run','zip',folder)
+    # Kaggle's output disk holds 20 GB, so a large base is saved once, in lab/, and left out of the archive.
+    large = sum(p.stat().st_size for p in (folder/'base').iterdir())>2_000_000_000
+    archived = Path(shutil.copytree(folder,'/tmp/gradienttensor-run',ignore=shutil.ignore_patterns('base'))) if large else folder
+    shutil.make_archive('gradienttensor-run','zip',archived)
     Path('results.json').write_text(json.dumps(dict(report=report,events=events)))
 """)
 Path('kaggle/GradientTensor.ipynb').write_text(json.dumps(dict(cells=cells,nbformat=4,nbformat_minor=4,

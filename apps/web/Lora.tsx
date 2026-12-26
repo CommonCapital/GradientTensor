@@ -1,16 +1,17 @@
-import {isDecoder as llama,type Spec} from './client'
+import {family,isDecoder as llama,isHybrid,isOutside,type Spec} from './client'
 
 // Same order and defaults as layers() in gradienttensor/core.py, which checks every job.
-const parts=(model:string):[string,string][]=>llama(model)?
+const parts=(model:string):[string,string][]=>isHybrid(model)?
+  [['q_proj','Query'],['k_proj','Key'],['v_proj','Value'],['o_proj','Attention output'],['in_proj','Mamba input'],['out_proj','Mamba output'],['up_proj','MLP input'],['down_proj','MLP output']]:llama(model)?
   [['q_proj','Query'],['k_proj','Key'],['v_proj','Value'],['o_proj','Attention output'],['gate_proj','MLP gate'],['up_proj','MLP input'],['down_proj','MLP output']]:
   [['c_attn','Query, key and value'],['attn.c_proj','Attention output'],['mlp.c_fc','MLP input'],['mlp.c_proj','MLP output']]
-const usual=(model:string)=>llama(model)?['q_proj','v_proj']:['c_attn']
+export const usual=(model:string)=>isHybrid(model)?['q_proj','v_proj','in_proj','out_proj']:llama(model)?['q_proj','v_proj']:['c_attn']
 
 /** Layer names differ between model families, so a choice made for one cannot carry over to the other. */
-/** 16-bit training needs LoRA, and values in Gemma 3 can exceed the 16-bit range. */
-export const canBeFast=(spec:Spec)=>spec.method==='lora'&&!spec.model.startsWith('gemma3')
+/** 16-bit training needs LoRA, and values in Gemma 3 and hybrid Nemotron models can exceed the 16-bit range. */
+export const canBeFast=(spec:Spec)=>spec.method==='lora'&&!(isOutside(spec.model)&&['Gemma 3','Hybrid Nemotron'].includes(family(spec.model)))
 
-export const withModel=(spec:Spec,model:string):Spec=>({...spec,model,precision:canBeFast({...spec,model})?spec.precision:'standard',targets:llama(model)===llama(spec.model)?spec.targets:null})
+export const withModel=(spec:Spec,model:string):Spec=>({...spec,model,precision:canBeFast({...spec,model})?spec.precision:'standard',targets:String(parts(model))===String(parts(spec.model))?spec.targets:null})
 
 export function passes(spec:Spec,train:number){
   const groups=spec.accumulation??1

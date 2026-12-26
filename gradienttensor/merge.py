@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from . import card, execution, history, local, play_service, store
-from .core import Strict, digest, imported
+from .core import Strict, digest, hosted, imported
 from .models import PINS, fingerprint, render
 from .playground import Item, verify
 
@@ -35,7 +35,7 @@ class NeedsDownload(ValueError):
 
 
 def pinned(model):
-    if model.startswith('hf:'):
+    if model.startswith('hf:') and not hosted(model):
         return tuple(model[3:].split('@'))
     return PINS.get(model)
 
@@ -50,6 +50,13 @@ def base_folder(entry,download=False):
         return run
     if imported(model):
         return local.verify(model)
+    if hosted(model):
+        from huggingface_hub.errors import LocalEntryNotFoundError
+        from . import published
+        try:
+            return published.assemble(model,download)
+        except (LocalEntryNotFoundError,FileNotFoundError):
+            raise NeedsDownload(f'The base model {published.parts(model)[0]} is not on this computer') from None
     if pinned(model):
         from huggingface_hub import snapshot_download
         from huggingface_hub.errors import LocalEntryNotFoundError
@@ -105,7 +112,9 @@ def export(key,target,precision='base',download=False):
     saved=history.read(entry['job']) if entry['kind']!='imported' else None
     report=saved['report'] if saved else None
     base=base_folder(entry,download)
-    size=(base/WEIGHTS).stat().st_size
+    size=sum((base/n).stat().st_size for n in local.weight_files(base))
+    if local.brought(base):
+        fits_memory(base)
     target.parent.mkdir(parents=True,exist_ok=True)
     if shutil.disk_usage(target.parent).free<size*(2 if precision=='float32' else 1)+500_000_000:
         raise ValueError(f'Not enough disk space in {target.parent}')
@@ -143,6 +152,15 @@ def export(key,target,precision='base',download=False):
         (stage/'gradienttensor.json').write_text(json.dumps(dict(play_service.manifest(entry),merged=info,files=fingerprint(stage)),indent=1))
         stage.rename(target)
     return dict(folder=str(target),bytes=sum(p.stat().st_size for p in target.iterdir()),**info)
+
+
+def fits_memory(base):
+    """Merging computes in FP32. Refuse at once instead of slowing the computer down for an hour first."""
+    import os
+    need=local.shape(str(base))['params']*4.2
+    have=os.sysconf('SC_PAGE_SIZE')*os.sysconf('SC_PHYS_PAGES') if hasattr(os,'sysconf') else need
+    if local.large(base) and need>have:
+        raise ValueError(f'Merging this model needs about {need/1e9:.0f} GB of memory, and this computer has {have/1e9:.0f} GB. Export the adapter instead, or merge on a larger machine')
 
 
 class Choice(Strict):
@@ -185,10 +203,10 @@ def answers(model,tok,request):
 def loaded(path,model):
     """Compute in FP32 like training, whatever the stored precision."""
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig, PreTrainedTokenizerFast
+    from transformers import AutoTokenizer, GenerationConfig, PreTrainedTokenizerFast
     from .models import GPT2_INPUTS, special_tokens
     path=Path(path)
-    net=AutoModelForCausalLM.from_pretrained(path,local_files_only=True,use_safetensors=True,trust_remote_code=False,dtype=torch.float32)
+    net=local.auto().from_pretrained(path,local_files_only=True,use_safetensors=True,trust_remote_code=False,dtype=torch.float32)
     if net.config.model_type=='gpt2':
         try:
             names=special_tokens(path)
@@ -213,7 +231,7 @@ def stored_dtype(path):
     """Precision of the largest tensor in the base file."""
     import torch
     kinds={}
-    for kind,shape in local.header(Path(path)/WEIGHTS).values():
+    for kind,shape in local.tensors(Path(path)).values():
         kinds[kind]=kinds.get(kind,0)+math.prod(shape)
     return {'BF16':torch.bfloat16,'F16':torch.float16}.get(max(kinds,key=kinds.get),torch.float32)
 

@@ -69,6 +69,22 @@ def finite(params):
         raise ArithmeticError(OVERFLOW)
 
 
+def slim(model):
+    """Prepare a large 4-bit model: embeddings and output layer in FP16, which saves gigabytes. Everything between
+    them, and the output scores, computes as in smaller models, whose embeddings are kept in FP32."""
+    import torch
+    inside,head=model.get_input_embeddings(),model.get_output_embeddings()
+    wide={id(inside.weight),id(head.weight)}
+    for p in model.parameters():
+        p.requires_grad=False
+        if p.dtype.is_floating_point and type(p).__name__!='Params4bit':
+            p.data=p.data.to(torch.float16 if id(p) in wide else torch.float32)
+    inside.register_forward_hook(lambda module,inputs,output:output.float())
+    head.register_forward_pre_hook(lambda module,inputs:(inputs[0].to(module.weight.dtype),*inputs[1:]))
+    head.register_forward_hook(lambda module,inputs,output:output.float())
+    return model
+
+
 def batches(lengths,room):
     """Positions grouped so that each group, padded to its longest member, fits in room tokens.
     Similar lengths go together, which wastes the least on padding. Memory stays within that of one full example."""

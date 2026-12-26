@@ -11,6 +11,14 @@ def tight(planned, available):
     return planned>FULL*available
 
 
+def refuse(spec: Spec):
+    """Stop a Kaggle run that cannot work because the weights alone fill the GPU. The rest of the estimate is too cautious for that."""
+    plan = estimate(spec)
+    if plan and plan['base_bytes']>T4_BYTES:
+        raise ValueError(f'The base model alone needs {plan["base_bytes"]/1e9:.0f} GB in this mode, and a Kaggle T4 has 16 GB. '
+                         +('GRPO needs LoRA, so use a smaller model' if spec.reward else 'Use method qlora, which needs about a quarter'))
+
+
 def lora_width(model, width, shape=None):
     """Input plus output features of each adaptable layer: LoRA parameters per rank in one block."""
     if model==QWEN3:
@@ -39,20 +47,31 @@ def estimate(spec: Spec):
     if spec.model not in shapes:
         return None
     params,layers,width,vocab = shapes[spec.model]
-    per_rank = lora_width(spec.model,width,shape)
-    adapter = layers*sum(per_rank[t] for t in spec.lora()['targets'])
+    if shape and 'lora' in shape:
+        adapter = sum(shape['lora'][t] for t in spec.lora()['targets'])
+    else:
+        per_rank = lora_width(spec.model,width,shape)
+        adapter = layers*sum(per_rank[t] for t in spec.lora()['targets'])
     base = params*(2 if spec.precision=='fast' else 4)
+    large = params>local.LARGE
     if spec.method=='qlora':
         # Embeddings, a separate output layer and norms remain FP32 after PEFT preparation.
         full = vocab*width*(shape['embeddings'] if shape else 1)+(layers*2+1)*width
-        base = full*4+int((params-full)*.55)
+        base = full*(2 if large else 4)+int((params-full)*.55)
     trainable = adapter*spec.rank*16  # FP32 tensors, gradients and Adam moments
     tokens = (128 if spec.model=='demo' else 512)*(spec.reward.group if spec.reward else 1)
-    workspace = tokens*(layers*width*48+vocab*8)
-    # Reload verification keeps two copies of the base resident.
-    planned = 2*base+trainable+workspace+256*1024**2
+    stored = layers*width*48  # Per token, in all layers
+    if shape and 'activations' in shape:
+        stored = shape['kinds']['mamba']*shape['activations']+(layers-shape['kinds']['mamba'])*width*48
+        if large:  # Fine-tuning keeps only the input of each layer and recomputes one layer at a time.
+            stored = layers*width*4+shape['activations']
+    workspace = tokens*(stored+vocab*8)
+    # Reload verification keeps two copies of the base resident, except for large models.
+    planned = (1 if large else 2)*base+trainable+workspace+256*1024**2
     out = dict(base_bytes=base,adapter_bytes=trainable,workspace_bytes=workspace,planned_bytes=planned)
+    if large:
+        out['copies'] = 1
     if spec.reward:
         # With recomputed activations only one layer is stored at a time.
-        out['reduced_bytes'] = planned-tokens*(layers-1)*width*48
+        out['reduced_bytes'] = planned-tokens*(stored-stored//layers)
     return out

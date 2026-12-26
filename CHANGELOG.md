@@ -7,6 +7,10 @@ First alpha. Interfaces and file formats can still change.
 ### Added
 
 - Studio for datasets, supervised fine-tuning, GRPO, results and Kaggle runs.
+- Homepage at `/home.html`: scroll through a recorded training run, pick a goal and copy its commands, try the reward rule, and replay the measured speed test. The studio's logo links to it.
+- Results open with every test answer as a dot (kept, newly right, lost, wrong) and say whether the change is proven, using the same sign test as `gradienttensor report`.
+- The studio's key is shared by all tabs of a browser, so the printed link is needed once per start. After a restart, a page explains where to find the new link, and open tabs continue once it is opened.
+- Studio design: a loss surface you can rotate, with a full-screen view that compares SGD, Momentum and Adam and saves pictures or a looping video; the next run's model, data and settings shown on every setup page; quick search (Cmd/Ctrl+K); page links that work with Back and Forward. Motion can be paused and follows the system's reduced-motion setting.
 - Qwen2.5-0.5B Instruct, SmolLM2-135M, DistilGPT2 and pinned public GPT-2 models.
 - Playground that compares up to three adapters with their base, plus an adapter library with export, verification and import.
 - Checkpoint resume for SFT and GRPO, and recovery of crashed Kaggle runs.
@@ -24,6 +28,9 @@ First alpha. Interfaces and file formats can still change.
 - Qwen3-0.6B, and import of Qwen3 models, with thinking turned off in training, scoring, GRPO and the playground.
 - Time per stage in reports, and an optional 16-bit mode (`precision: fast`) for LoRA on NVIDIA GPUs.
 - Optional batching of short examples within one fine-tuning update (`batching: true`).
+- Public Hugging Face models of up to 20 GB, checked from their small files and downloaded only where they are trained (`add-model`), and QLoRA for models of about 7–8 billion parameters.
+- Import of weights split into several files.
+- NVIDIA Nemotron models, including the hybrids Nemotron 3 Nano 4B and Nemotron Nano 9B v2, without custom code or compiled extensions.
 - Import of Mistral-type models and text-only Gemma 3 models (270M and 1B).
 - Export of a complete model with the adapter merged in, from the adapter library or with `gradienttensor merge`, checked against the adapter before it is saved.
 - Apache-2.0 licence, pinned dependency versions and automated tests.

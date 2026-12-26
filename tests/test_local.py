@@ -97,7 +97,7 @@ def test_unsuitable_folders(tmp_path):
         vocab=(config(vocab_size=100),'more tokens'),
         missing=(lambda p:(p/'tokenizer.json').unlink(),'Missing file: tokenizer.json'),
         damaged=(lambda p:(p/'model.safetensors').write_bytes(b'abc'),'damaged'),
-        shards=(lambda p:((p/'model.safetensors').unlink(),(p/'model.safetensors.index.json').write_text('{}')),'several files'))
+        shards=(lambda p:((p/'model.safetensors').unlink(),(p/'model.safetensors.index.json').write_text('{}')),'index.json is damaged'))
     for name,(change,message) in cases.items():
         with pytest.raises(ValueError,match=message):
             models.register(broken(name,change))

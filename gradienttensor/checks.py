@@ -21,7 +21,7 @@ from .core import Pair, Spec, Strict, split_indices, transcript, unique_rows
 from .evaluation import answer_limit
 from .models import PINS, qwen_text
 from . import local
-from .core import QWENS, chat, imported
+from .core import QWENS, chat, hosted, outside
 
 SIMILAR = .75              # Weighted Jaccard overlap at which two prompts count as near-duplicates.
 WORK = 100_000_000         # Token comparisons before the search stops and reports a partial result.
@@ -170,7 +170,7 @@ def recorded(rows,data,limit,rollout=None,final=False):
 def pinned(model):
     if model in PINS:
         return PINS[model]
-    if model.startswith('hf:'):
+    if model.startswith('hf:') and not hosted(model):
         repo,revision=model[3:].split('@')
         return repo,revision
     return None
@@ -180,7 +180,7 @@ def tokenizer_file(model):
     """tokenizer.json already on this computer, or None. Never uses the network."""
     pin=pinned(model)
     if not pin:
-        return store.ROOT/'models'/model/'tokenizer.json'
+        return local.folder(model)/'tokenizer.json'
     repo,revision=pin
     cache=os.getenv('HF_HUB_CACHE') or Path(os.getenv('HF_HOME') or Path.home()/'.cache'/'huggingface')/'hub'
     for path in (store.ROOT/'tokenizers'/f'{revision}.json',
@@ -201,6 +201,13 @@ def fetch(model):
     from urllib.request import urlopen
     from tokenizers import Tokenizer as Reader
     model=Spec.model_validate(dict(model=model,rows=[dict(prompt=str(i),completion='0') for i in range(10)])).model
+    if hosted(model):
+        # Its chat format and settings are needed as well, and must match what the ID promises.
+        from . import published
+        found=published.request(*published.parts(model))['id']
+        if found!=model:
+            raise ValueError(f'The model does not match its ID. Use {found}')
+        return
     pin=pinned(model)
     if not pin:
         raise ValueError('This model has no public tokenizer to download')
@@ -243,7 +250,7 @@ def measure(check):
             limit=min(limit,config.get('n_positions') or config['max_position_embeddings'])
     if check.model in QWENS:
         texts=[qwen_text(r.prompt,r.history,check.model) for r in check.rows]
-    elif imported(check.model):
+    elif outside(check.model):
         try:
             texts=local.token_texts(check.model,check.rows,check.objective)
         except ImportError:
@@ -252,7 +259,7 @@ def measure(check):
         texts=[r.prompt+('' if check.objective=='grpo' else '\n') for r in check.rows]
     answers=[r.completion for r in check.rows]
     counted=count(answers)
-    if imported(check.model) and chat(check.model):
+    if outside(check.model) and chat(check.model):
         line=reader.encode('\n',add_special_tokens=False).ids
         added=set(reader.get_added_tokens_decoder())
         inside=[local.continues(line,(e.ids or [None])[-1],added) for e in reader.encode_batch(texts,add_special_tokens=False)]

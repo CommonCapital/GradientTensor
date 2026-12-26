@@ -22,7 +22,8 @@ Open the printed link and run the commands from the repository root. For a first
 | Qwen3-0.6B | Yes | Yes | Yes |
 | SmolLM2-135M | Yes | Yes | No |
 | DistilGPT2 | Yes | No | Yes |
-| Imported Llama-style, Qwen2, Qwen3, Mistral and Gemma 3 models | Yes | Yes | Yes |
+| Llama-style, Qwen2, Qwen3, Mistral, Nemotron and Gemma 3 models from Hugging Face or a folder | Yes | Yes | Yes |
+| The same types with 2.5 to about 8 billion parameters, on a T4 | No | Yes | No |
 | Public or local GPT-2 snapshots | Yes | No | No |
 
 Tested on macOS (Apple Silicon, CPU) and Kaggle Linux (CPU, Tesla T4). Windows is untested.
@@ -51,7 +52,7 @@ gradienttensor report RUN
 
 If you only train on Kaggle, the studio itself needs just the lightweight server dependencies. From the repository root, install them in a virtual environment with
 `python -m pip install fastapi uvicorn tokenizers 'pydantic>=2.9,<3'`. The studio uses `tokenizers` only to count tokens. Add `pyarrow` to import Parquet files.
-Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the Kaggle studio build into apps/web/dist. Run `python -m gradienttensor.cli serve` and open the printed localhost link. Training dependencies are only needed on the compute host.
+Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the Kaggle studio build into apps/web/dist. Run `python -m gradienttensor.cli serve` and open the printed localhost link. Training dependencies are only needed on the compute host. The homepage is at `/home.html`.
 
 1. In **Models**, choose Qwen2.5-0.5B Instruct, Qwen3-0.6B, SmolLM2-135M, DistilGPT2 or the random tiny GPT-2 fixture. The built-in dataset contains 100 short synthetic sentiment classification examples. In **Datasets**, select the parity sample or upload a UTF-8 CSV with a header or a Parquet file, or JSONL with one object per line, e.g. `{"prompt":"Review: An excellent concert.\nSentiment:","completion":"positive"}`. Select prompt and completion columns, then click **Apply mapping**. Check the active dataset name and preview each split before continuing. The prior dataset remains active until mapping succeeds. See [Data formats](#data-formats) for conversations and limits. At least 10 distinct prompts are needed. Exact duplicates collapse and conflicting answers fail. The trainer inserts a newline before the completion and appends EOS; Qwen uses its chat format instead. The whole sequence must fit 512 tokens (128 for the tiny fixture).
 2. In **Training**, set the objective, update method, rank, learning rate, steps and seed. LoRA alpha, dropout, adapted layers and examples per update are under **LoRA details**; see [Training settings](#training-settings). Choose **This computer** or **Kaggle** under Training destination. Both use the same job specification and split. No automatic fallback between destinations occurs.
@@ -66,14 +67,36 @@ Build the frontend with `(cd apps/web && npm ci && npm run build)` or unpack the
 - **Validation during training** scores up to 50 validation examples (fewer, but at least 10, when answers are long) at the start, every 25 steps and at the end. These greedy checks use no random numbers, so they do not change training or exact resume. They add time, mostly for long runs.
 - **Model card**: every export includes a README.md with the base model and its licence, settings, results with ranges, warnings and limits. It contains no training examples or generated text. You can also download it from Results, including for older reports. Add the data's source and licence, and one for your adapter, before sharing.
 
+### Add a public model without downloading it here
+
+In **Models → Hugging Face Hub**, search for a model, inspect it and choose **Add model**, or run `gradienttensor add-model OWNER/NAME`, which prints an ID to use as `model` in a job. This works for the same model types as a local import (below), up to 20 GB of weights, which covers 7–8 billion parameters in 16 bits. It needs the full installation.
+
+- **What is downloaded here:** only the configuration, tokenizer and chat format, and the table of tensors at the start of each weight file. That is up to about 40 MB. All import checks, token counts and the memory estimate work from these.
+- **Where the weights go:** straight to the machine that trains the model. On Kaggle they never pass through this computer. A local run downloads them only if you allow it.
+- **Fixed version:** the ID contains the commit, so a later change by the publisher does not affect your runs. The training machine repeats the checks and refuses weights that differ.
+- **Not supported:** models whose owner must approve downloads (such as Meta's Llama and Google's Gemma repositories), because the Kaggle notebook has no Hugging Face account, and repositories without tokenizer.json.
+- **Large models** (above 2.5 billion parameters) need QLoRA on a Kaggle T4, so supervised fine-tuning only; the studio refuses LoRA runs whose weights alone would not fit. Their embeddings are kept in FP16, and the reload check runs after the trained model has left the GPU, comparing the scores after each validation prompt and all answers. The estimate for a 7–8B model is about 9 to 11 GB. This has been tested with small models only; a 7B run on a T4 has not been measured yet.
+- **Export:** adapters work as usual. Saving a merged 7B model computes in FP32 and needs about 32 GB of memory, so smaller computers refuse it.
+- **Archive:** for bases above 2 GB, gradienttensor-run.zip leaves out the base, which stays in the notebook output under `lab`.
+
 ### Import a local model
 
 In **Models → Import from this computer**, enter the full path of a model folder, or run `gradienttensor import-model DIRECTORY`, which prints the model ID as JSON. This needs the full installation, not only the lightweight studio. A folder inside the Hugging Face cache (`…/snapshots/<revision>`) works as it is.
 
-- **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2), `qwen2` (Qwen2 and Qwen2.5), `qwen3` (Qwen3 without mixture of experts), `mistral` and `gemma3_text` (Gemma 3 270M and 1B), plus GPT-2. Other types are refused, including Gemma 3 models that read images (4B and larger).
-- **Files:** config.json, tokenizer.json and one model.safetensors up to 5 GB with 16-bit or 32-bit weights. Weights split into several files, quantized weights and models with custom code are refused.
+- **Supported:** model types `llama` (for example Llama 3, TinyLlama and SmolLM2), `qwen2` (Qwen2 and Qwen2.5), `qwen3` (Qwen3 without mixture of experts), `mistral`, `nemotron_h` (see Nemotron below) and `gemma3_text` (Gemma 3 270M and 1B), plus GPT-2. Other types are refused, including Gemma 3 models that read images (4B and larger).
+- **Files:** config.json, tokenizer.json and safetensors weights in one file, or in several files with their index, up to 20 GB together with 16-bit or 32-bit weights. Quantized weights and models with custom code are refused; Nemotron's custom code is ignored, because the project has its own version.
 - **Chat format:** the import tests whether the model's own chat template can be used for training. If it can, prompts use it and conversations are supported. If not, prompts are sent as plain text; the Models page says which applies.
-- **Mistral:** many Mistral chat formats refuse a system message or move it to the last question. Here it is always placed before the first question. Mistral 7B is published as several files of 14.5 GB together, which is above the import limits; smaller models of this type work. H2O-Danube2 1.8B Chat was imported, trained with QLoRA and merged on a Kaggle Tesla T4: 0 to 30 of 30 test answers on made-up conversations, and all 10 checked answers of the merged model matched.
+- **Mistral:** many Mistral chat formats refuse a system message or move it to the last question. Here it is always placed before the first question. H2O-Danube2 1.8B Chat was imported, trained with QLoRA and merged on a Kaggle Tesla T4: 0 to 30 of 30 test answers on made-up conversations, and all 10 checked answers of the merged model matched.
+- **Nemotron:** NVIDIA uses this name for several designs.
+
+  | Models | On a Kaggle T4 |
+  |---|---|
+  | OpenReasoning-Nemotron 1.5B, OpenMath-Nemotron 1.5B (Qwen2 design) | LoRA, QLoRA and GRPO |
+  | OpenReasoning-Nemotron 7B, Llama-3.1-Nemotron-Nano 4B v1.1 and 8B v1, Nemotron-Orchestrator 8B (Qwen2, Llama and Qwen3 designs) | QLoRA |
+  | Nemotron 3 Nano 4B, Nemotron Nano 9B v2 (hybrids of Mamba-2, attention and MLP layers) | QLoRA |
+  | Nemotron 3 Nano 30B and larger, Nemotron-Mini 4B, quantized (FP8, NVFP4) versions | Not supported |
+
+  The hybrids run on this project's own PyTorch version (`gradienttensor/nemotron.py`), so they need no custom code or compiled extensions. It is tested with small random models: scores match Transformers 5 one token at a time, and a whole text matches the same text read token by token. Real Nemotron weights have not been trained with it yet. Thinking is turned off, LoRA adapts attention and Mamba-2 layers by default, 4-bit layers compute in FP32, and fine-tuning recomputes activations to save memory. A merged model has the published weight names; loading an adapter elsewhere needs `from gradienttensor import nemotron` first. NVIDIA's model licences apply.
 - **Older Llama and Mistral tokenizers:** those that add a space before text are supported; replies are encoded as they stand in the conversation, without that space.
 - **Gemma 3:** `<end_of_turn>` ends each reply. 4-bit layers compute in FP32, because Gemma's values can exceed the FP16 range (103,000 measured in the 270M model, against a limit of 65,504); this is slower. Gemma 3 270M passed the same kind of test on a T4 with LoRA and QLoRA (0 to 30 of 30), and a GRPO run completed. Google's Gemma terms apply to the model and to adapters or merged models you share.
 - **Checks:** tensor names and shapes must match config.json. The ID contains a hash of every file, and training stops if a file changed.
@@ -123,7 +146,7 @@ Steps always count updates, so 100 steps with 4 examples per update reads 400 ex
 
 Layer names are checked against the selected model before a job starts. A resumed run keeps the settings of its original. Checkpoints made before these settings existed resume as before, because unused settings are left out of the saved configuration and its hash.
 
-**Precision:** `fast` keeps the frozen base model in FP16, while the adapter, optimizer and loss stay in FP32. It needs an NVIDIA GPU or Kaggle, works with LoRA only, and halves the memory of the base. `standard`, the default, trains exactly as before. Rounding differs between the two, so compare scores. Gemma 3 is refused because its values can exceed the FP16 range. If a gradient does, the run stops with an error. On a Tesla T4 with Qwen3-0.6B, it sped up learning when examples were computed together, but not when they were computed one by one (26.8 instead of 21.3 seconds for 150 updates of one short example). In a GRPO run of 50 steps, learning took 45 instead of 170 seconds, partly because `standard` had to recompute values to fit in memory, but the whole run only fell from 985 to 904 seconds: most of the time goes into writing answers, which did not get faster. Test scores were similar in both comparisons.
+**Precision:** `fast` keeps the frozen base model in FP16, while the adapter, optimizer and loss stay in FP32. It needs an NVIDIA GPU or Kaggle, works with LoRA only, and halves the memory of the base. `standard`, the default, trains exactly as before. Rounding differs between the two, so compare scores. Gemma 3 and hybrid Nemotron models are refused because their values can exceed the FP16 range. If a gradient does, the run stops with an error. On a Tesla T4 with Qwen3-0.6B, it sped up learning when examples were computed together, but not when they were computed one by one (26.8 instead of 21.3 seconds for 150 updates of one short example). In a GRPO run of 50 steps, learning took 45 instead of 170 seconds, partly because `standard` had to recompute values to fit in memory, but the whole run only fell from 985 to 904 seconds: most of the time goes into writing answers, which did not get faster. Test scores were similar in both comparisons.
 
 **Batch short examples:** with 2 or more examples per update, fine-tuning can compute them together instead of one by one (`"batching": true` in a job file). Examples of similar length are grouped as long as they fit one context window (512 tokens) with padding, so the memory estimate does not change. Each example keeps the same weight, so the update is the same apart from rounding and the random choices of dropout (GPT-2 models have some built in). It changes nothing for examples longer than half the window. Off by default. One measured run on a Tesla T4 (Qwen3-0.6B, 300 made-up conversations of about 104 tokens, 60 updates of 8 examples, 30 of 30 test answers correct each time):
 
@@ -279,7 +302,7 @@ The planning estimate assumes full 512-token sequences, while these examples wer
 
 ## Public model discovery
 
-In **Models**, search the Hugging Face Hub for GPT-2 repositories or paste an exact owner/model ID and click **Inspect exact repository**. The API queries only public metadata on demand. Review the linked files and licensing terms before using a result. Candidates need config.json, tokenizer.json and a single model.safetensors weighing at most 600 MB. A successful inspection records the exact repository and commit in the job. It does not guarantee compatibility with the trainer.
+This section is about GPT-2; other types are described in [Add a public model](#add-a-public-model-without-downloading-it-here). In **Models**, search the Hugging Face Hub or paste an exact owner/model ID and click **Inspect exact repository**. The API queries only public metadata on demand. Review the linked files and licensing terms before using a result. Candidates need config.json, tokenizer.json and a single model.safetensors weighing at most 600 MB. A successful inspection records the exact repository and commit in the job. It does not guarantee compatibility with the trainer.
 
 Choose **Use pinned revision**, select supervised fine-tuning and LoRA, then download the notebook. The Kaggle worker checks the same revision, downloads only the three listed files and verifies the GPT-2 configuration and tokenizer. The worker never enables remote model code. This path supports plain GPT-2 causal language models with at most 12 layers, width 768, 16 heads, 2,048 positions and 65,536 vocabulary entries. Some specialized checkpoints may still fail loading. Private, gated, sharded, pickle-only and custom-code models are excluded. For DistilGPT2 GRPO and SmolLM2 QLoRA use the built-in entries.
 

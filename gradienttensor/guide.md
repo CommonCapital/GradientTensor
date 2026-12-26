@@ -1,6 +1,6 @@
 # GradientTensor guide for AI agents
 
-Fine-tune (SFT, QLoRA) or reinforce (GRPO) language models of up to about 1 billion parameters, on this computer or a private Kaggle GPU. Every command prints one JSON object. On failure it is `{"error": {"code", "message", "fix"}}` and the exit code is 1.
+Fine-tune (SFT, QLoRA) or reinforce (GRPO) language models of up to about 1 billion parameters (up to 8 billion with QLoRA), on this computer or a private Kaggle GPU. Every command prints one JSON object. On failure it is `{"error": {"code", "message", "fix"}}` and the exit code is 1.
 
 ## Workflow
 
@@ -35,7 +35,7 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 - `data.path` is relative to the job file: CSV, JSONL or Parquet, 10 to 5,000 unique prompts. For conversations use `"messages": "column"` instead of prompt and completion. `"skip": true` leaves out unusable records.
 - One step trains on one example (SFT) or one prompt group (GRPO). `check` reports `passes` over the data; 1 to 3 is a usual start for SFT.
 - Optional: `alpha`, `dropout`, `targets`, `accumulation`. Change any setting for one command with `--set lr=0.0005`.
-- `"precision": "fast"` keeps the frozen base in 16 bits. NVIDIA GPUs and Kaggle only, LoRA only, not Gemma 3. It needs less memory; compare its scores with a `standard` run, because rounding differs. On a T4 it speeds up learning mainly together with `batching`, not for single short examples.
+- `"precision": "fast"` keeps the frozen base in 16 bits. NVIDIA GPUs and Kaggle only, LoRA only, not Gemma 3 or hybrid Nemotron. It needs less memory; compare its scores with a `standard` run, because rounding differs. On a T4 it speeds up learning mainly together with `batching`, not for single short examples.
 - `"batching": true` with `accumulation` of 2 or more computes short examples of one update together (SFT only). The update is the same apart from rounding and dropout, and memory stays within one 512-token example. For 100-token examples on a T4, learning took 45 instead of 70 seconds, and 22 with `fast` as well.
 - `report` shows `stage_seconds`: setup, scoring, writing (GRPO answers), rewards, learning, saving, checking.
 - Data is split 80/10/10 with a fixed rule. Give 300 or more examples, so the test set has at least 30.
@@ -51,7 +51,7 @@ A run ID can be shortened to its first characters. Runs belong to the workspace:
 | Answers can be scored but not shown, or SFT has stalled | `objective: grpo`, LoRA only |
 | Little GPU memory | `method: qlora`, needs an NVIDIA GPU or Kaggle |
 
-`gradienttensor models` lists the rest, including imported folders. Start from SFT when you can: it is faster and more reliable than GRPO.
+`gradienttensor add-model OWNER/NAME` adds a public Llama-style, Qwen, Mistral, Nemotron or text-only Gemma 3 model and prints its ID. It downloads only small files (up to about 40 MB); the weights go straight to the machine that trains the model. Above 2.5 billion parameters, use `method: qlora` on Kaggle. Nemotron 3 Nano 4B and Nemotron Nano 9B v2 are hybrids: QLoRA fine-tuning only on a T4. For GRPO with a Nemotron, use a small Qwen-based one, such as `nvidia/OpenReasoning-Nemotron-1.5B`. Models whose owner must approve downloads are refused. `gradienttensor models` lists all models here, including imported folders. Start from SFT when you can: it is faster and more reliable than GRPO.
 
 ## GRPO rewards
 

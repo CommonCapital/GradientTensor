@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {api,download,modelName as short,isChat,transcript,type Turn} from './client'
+import {bearer,api,download,modelName as short,isChat,transcript,type Turn} from './client'
 
 type Kind='local'|'kaggle'|'imported'
 export type Adapter={id:string,job:string,kind:Kind,ref:string|null,created:string,model:string,method:string,
@@ -220,7 +220,7 @@ function Library({items,ready,refresh,warn,use}:{items:Adapter[],ready:boolean,r
     try{await work()}catch(e){warn(String(e))}finally{lock('')}
   }
   async function exportZip(a:Adapter){
-    const res=await fetch('/api/adapters/'+a.id,{headers:{Authorization:'Bearer '+sessionStorage.token}})
+    const res=await fetch('/api/adapters/'+a.id,{headers:{Authorization:bearer()}})
     if(!res.ok)throw Error((await res.json()).detail)
     const link=document.createElement('a')
     link.href=URL.createObjectURL(await res.blob())
@@ -244,7 +244,7 @@ function Library({items,ready,refresh,warn,use}:{items:Adapter[],ready:boolean,r
     lock('import');warn('')
     try{
       const res=await fetch('/api/adapters/import',{method:'POST',body:file,
-        headers:{Authorization:'Bearer '+sessionStorage.token,'Content-Type':'application/zip'}})
+        headers:{Authorization:bearer(),'Content-Type':'application/zip'}})
       const data=await res.json()
       if(!res.ok)throw Error(data.detail)
       await refresh();say(data.id,data.detail)
