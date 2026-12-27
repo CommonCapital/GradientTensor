@@ -253,3 +253,12 @@ def test_guide_matches_the_commands():
         commands.parser().parse_args(shlex.split(line))
     for name in set(re.findall(r'`(ask|recover|resume|wait) RUN([^`]*)`',text)):
         commands.parser().parse_args([name[0],'RUN',*shlex.split(name[1].replace('STEPS','50'))])
+
+
+def test_an_installed_package_uses_its_own_copies(tmp_path, monkeypatch):
+    here = execution.PROJECT
+    assert execution.shipped('kaggle/GradientTensor.ipynb','GradientTensor.ipynb').name=='GradientTensor.ipynb'
+    monkeypatch.setattr(execution,'PROJECT',tmp_path)
+    assert execution.shipped('apps/web/dist','studio')==here/'gradienttensor'/'bundled'/'studio'
+    (tmp_path/'apps'/'web'/'dist').mkdir(parents=True)
+    assert execution.shipped('apps/web/dist','studio')==tmp_path/'apps'/'web'/'dist'

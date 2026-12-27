@@ -20,7 +20,15 @@ from .core import BUILTIN, Spec, Strict, digest
 from pathlib import Path as _Path
 # Found from any working directory, because agents and scripts rarely start in this repository.
 PROJECT=_Path(__file__).resolve().parents[1]
-TEMPLATE=PROJECT/'kaggle'/'GradientTensor.ipynb'
+
+
+def shipped(path,name):
+    """A file or folder of the repository, or its copy inside an installed package (see scripts/release.py)."""
+    source=PROJECT/path
+    return source if source.exists() else _Path(__file__).resolve().parent/'bundled'/name
+
+
+TEMPLATE=shipped('kaggle/GradientTensor.ipynb','GradientTensor.ipynb')
 
 
 class CloudJob(Strict):

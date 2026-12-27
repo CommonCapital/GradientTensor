@@ -26,4 +26,8 @@ python3 scripts/package.py
 - Report measured results with the hardware, settings and sample size, and say what was not tested.
 - Never commit credentials, private data, model weights or the `.lab` workspace.
 
+## Making a release
+
+Set the version in `pyproject.toml` and the heading in `CHANGELOG.md`, commit, then run `python scripts/release.py`. It builds the studio and writes a wheel to `dist/` that contains it and the Kaggle notebook. A wheel built any other way lacks both.
+
 Contributions are accepted under the [Apache License 2.0](LICENSE), as described in section 5 of the licence.

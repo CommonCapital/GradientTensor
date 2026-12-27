@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gradienttensor"
-version = "0.1.0a1"
+version = "0.1.0"
 description = "Local-first LLM post-training studio: SFT, QLoRA and GRPO with checkpoints, evaluation and a playground"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,4 +24,4 @@ gradienttensor = "gradienttensor.commands:main"
 [tool.setuptools]
 packages = ["gradienttensor"]
 [tool.setuptools.package-data]
-gradienttensor = ["guide.md"]
+gradienttensor = ["guide.md","bundled/**"]

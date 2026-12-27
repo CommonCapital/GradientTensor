@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (0.1.0a1)
+## 0.1.0
 
-First alpha. Interfaces and file formats can still change.
+First release, still alpha. Interfaces and file formats can still change.
 
 ### Added
 
@@ -33,6 +33,8 @@ First alpha. Interfaces and file formats can still change.
 - NVIDIA Nemotron models, including the hybrids Nemotron 3 Nano 4B and Nemotron Nano 9B v2, without custom code or compiled extensions.
 - Import of Mistral-type models and text-only Gemma 3 models (270M and 1B).
 - Export of a complete model with the adapter merged in, from the adapter library or with `gradienttensor merge`, checked against the adapter before it is saved.
+- Installable package that includes the studio and the Kaggle notebook, so neither a clone of the repository nor Node is needed.
+- Memory estimates for large models follow full runs of Qwen2.5-7B and Nemotron 3 Nano 4B on a T4, with a 30% margin.
 - Apache-2.0 licence, pinned dependency versions and automated tests.
 
 ### Changed

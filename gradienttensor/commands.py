@@ -688,7 +688,7 @@ def serve(args):
     import uvicorn
     from fastapi.staticfiles import StaticFiles
     from .cli import application
-    page=execution.PROJECT/'apps'/'web'/'dist'
+    page=execution.shipped('apps/web/dist','studio')
     if not (page/'index.html').is_file():
         sys.exit('The studio page is not built. Run: (cd apps/web && npm ci && npm run build)')
     token=secrets.token_hex(24)

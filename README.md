@@ -4,6 +4,17 @@ A local-first studio for post-training small language models: supervised fine-tu
 
 ## Install
 
+With Python 3.12 (other versions are untested) and about 2 GB of disk space, more for models:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install "gradienttensor[rl] @ https://github.com/CommonCapital/GradientTensor/releases/download/v0.1.0/gradienttensor-0.1.0-py3-none-any.whl" -c https://raw.githubusercontent.com/CommonCapital/GradientTensor/v0.1.0/requirements/constraints.txt
+gradienttensor serve
+```
+
+### From source
+
 You need Python 3.12, Node 24 and about 2 GB of disk space, more for models. From a clone of this repository:
 
 ```bash
@@ -14,7 +25,7 @@ python -m pip install -e '.[dev,rl]' -c requirements/constraints.txt
 gradienttensor serve
 ```
 
-Open the printed link and run the commands from the repository root. For a first check without downloads, choose **Models → Tiny GPT-2**, then **Training → This computer → Start local training**. Add `quant` to the extras for QLoRA on an NVIDIA GPU.
+Open the printed link. Runs are kept in `.lab` in the folder where you start it. For a first check without downloads, choose **Models → Tiny GPT-2**, then **Training → This computer → Start local training**. Add `quant` to the extras for QLoRA on an NVIDIA GPU.
 
 | Model | LoRA SFT | QLoRA SFT (CUDA) | GRPO |
 |---|---|---|---|
