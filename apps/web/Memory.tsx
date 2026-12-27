@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {api,type Spec} from './client'
 
-type Plan={base_bytes:number,adapter_bytes:number,workspace_bytes:number,planned_bytes:number,copies?:number,reduced_bytes?:number}
+type Plan={base_bytes:number,adapter_bytes:number,workspace_bytes:number,planned_bytes:number,copies?:number,state_bytes?:number,margin_bytes?:number,reduced_bytes?:number}
 export const mib=(n:number)=>(n/1048576).toFixed(1)+' MiB'
 
 export function Memory({job}:{job:Spec}){
@@ -31,7 +31,7 @@ export function Memory({job}:{job:Spec}){
     <details><summary>Estimate breakdown</summary>
       <p>{plan.copies===1?'Base':'Base × 2 for reload verification'} · {mib((plan.copies??2)*plan.base_bytes)}<br/>
       Adapter, gradients and optimizer · {mib(plan.adapter_bytes)}<br/>
-      Full context workspace · {mib(plan.workspace_bytes)}<br/>Extra allowance · 256 MiB</p>
+      Full context workspace · {mib(plan.workspace_bytes)}<br/>Extra allowance · 256 MiB{plan.state_bytes?<><br/>States while writing answers · {mib(plan.state_bytes)}</>:null}{plan.margin_bytes?<><br/>Safety margin for large models · {mib(plan.margin_bytes)}</>:null}</p>
       <p>Approximate only. CUDA context, other processes and allocator fragmentation can increase use.</p>
     </details>
   </div>

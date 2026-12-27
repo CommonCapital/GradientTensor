@@ -193,4 +193,15 @@ def test_estimate_of_the_published_sizes(monkeypatch,tmp_path):
     assert shape['kinds']==dict(mamba=21,attention=4,mlp=17)
     monkeypatch.setattr(local,'describe',lambda model:shape)
     plan = memory.estimate(Spec(model='nemotronh-chat-'+'0'*64,method='qlora',rows=pairs()))
-    assert 3e9<plan['base_bytes']<4e9 and plan['copies']==1 and plan['planned_bytes']<.6*memory.T4_BYTES
+    assert 3e9<plan['base_bytes']<4e9 and plan['copies']==1 and 8.15e9<plan['planned_bytes']<.6*memory.T4_BYTES  # A full run used 8.15 GB.
+
+
+def test_state_of_one_answer(tmp_path):
+    """The memory estimate counts what the Mamba-2 layers really keep while answers are written."""
+    import torch
+    from gradienttensor.nemotron import NemotronHForCausalLM
+    path = hybrid(tmp_path/'model')
+    model = NemotronHForCausalLM.from_pretrained(path,dtype=torch.float32)
+    with torch.no_grad():
+        kept = model(torch.ones(3,9,dtype=torch.long),use_cache=True).past_key_values.mamba
+    assert sum(t.nbytes for pair in kept.values() for t in pair)==3*local.shape(str(path))['state']

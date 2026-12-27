@@ -195,7 +195,9 @@ def shape(path):
                     lora=dict(q_proj=attention*(width+q),k_proj=attention*(width+kv),v_proj=attention*(width+kv),o_proj=attention*(width+q),
                               in_proj=mamba*(width+projected),out_proj=mamba*(width+inner),
                               up_proj=mlp*(width+c['intermediate_size']),down_proj=mlp*(width+c['intermediate_size'])),
-                    activations=8*(projected+8*inner+4*mixed+3*64*c['mamba_num_heads']),kinds=dict(mamba=mamba,attention=attention,mlp=mlp))
+                    activations=8*(projected+8*inner+4*mixed+3*64*c['mamba_num_heads']),
+                    state=4*mamba*(c['ssm_state_size']*inner+(c['conv_kernel']-1)*(inner+mixed)),  # Of one answer, in FP32.
+                    kinds=dict(mamba=mamba,attention=attention,mlp=mlp))
     return dict(params=sum(count(s) for _,s in found.values()),layers=c['num_hidden_layers'],width=c['hidden_size'],
                 vocab=c['vocab_size'],mlp=c['intermediate_size'],q=heads*head,kv=(c.get('num_key_value_heads') or heads)*head,
                 embeddings=2 if 'lm_head.weight' in found else 1)

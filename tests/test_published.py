@@ -186,7 +186,7 @@ def test_large_models_are_reloaded_alone(tmp_path, monkeypatch, objective):
     assert report['source']['large'] and report['reload_verified'] and 'large' not in history.read(usual)['report']['source']
     assert report['test_after']==history.read(usual)['report']['test_after']
     plan = memory.estimate(spec(4))
-    assert plan['copies']==1 and 'copies' not in small and small['planned_bytes']-plan['planned_bytes']==plan['base_bytes']
+    assert plan['copies']==1 and 'copies' not in small and small['planned_bytes']-(plan['planned_bytes']-plan['margin_bytes'])==plan['base_bytes']
 
 
 def test_a_wrong_reload_is_still_noticed(tmp_path, monkeypatch):
@@ -233,7 +233,8 @@ def test_memory_of_a_7b_model(monkeypatch):
     # Qwen2.5-7B: 7.6 billion parameters, 28 layers.
     monkeypatch.setattr(local,'describe',lambda m:dict(params=7615616512,layers=28,width=3584,vocab=152064,mlp=18944,q=3584,kv=512,embeddings=2))
     spec = lambda **k:Spec(model=f'hf:Qwen/Qwen2.5-7B-Instruct@{SHA}#qwen2-chat',rows=single(),**k)
-    assert 8e9<memory.estimate(spec(method='qlora'))['planned_bytes']<memory.T4_BYTES
+    # A full run on a T4 used 10.18 GB.
+    assert 10.18e9<memory.estimate(spec(method='qlora'))['planned_bytes']<memory.T4_BYTES
     memory.refuse(spec(method='qlora'))
     with pytest.raises(ValueError,match='30 GB.*qlora'):
         memory.refuse(spec())

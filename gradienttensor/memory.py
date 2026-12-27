@@ -1,9 +1,11 @@
 """Planning estimate for one process and a full studio context window."""
 from . import local
+from .answers import BATCH
 from .core import QWEN, QWEN3, Spec
 
 
 T4_BYTES = 15_630_000_000  # What PyTorch can use on a T4, slightly less than its nominal 16 GB.
+MARGIN = .3  # For large models. Full runs on a T4 used 1.11 times (Qwen2.5-7B) and 1.29 times (Nemotron 3 Nano 4B) the sum of the known parts.
 FULL = .9  # Above this share of the GPU, GRPO recomputes activations instead of storing them.
 
 
@@ -68,9 +70,15 @@ def estimate(spec: Spec):
     workspace = tokens*(stored+vocab*8)
     # Reload verification keeps two copies of the base resident, except for large models.
     planned = (1 if large else 2)*base+trainable+workspace+256*1024**2
-    out = dict(base_bytes=base,adapter_bytes=trainable,workspace_bytes=workspace,planned_bytes=planned)
+    out = dict(base_bytes=base,adapter_bytes=trainable,workspace_bytes=workspace)
+    if shape and 'state' in shape:  # Mamba-2 layers keep a state for every answer that is being written.
+        out['state_bytes'] = BATCH*shape['state']
+        planned += out['state_bytes']
     if large:
         out['copies'] = 1
+        out['margin_bytes'] = int(planned*MARGIN)
+        planned += out['margin_bytes']
+    out['planned_bytes'] = planned
     if spec.reward:
         # With recomputed activations only one layer is stored at a time.
         out['reduced_bytes'] = planned-tokens*(stored-stored//layers)
